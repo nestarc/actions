@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -19,12 +20,14 @@ const { values } = parseArgs({
   options: {
     'outbox-candidate': { type: 'string' },
     'candidate-dir': { type: 'string' },
+    'pack-destination': { type: 'string' },
     published: { type: 'boolean' },
     recovery: { type: 'boolean' },
   },
 });
 const candidates = values['candidate-dir'];
 const localOutbox = values['outbox-candidate'];
+const destination = values['pack-destination'];
 const published = values.published;
 if ([published, candidates, localOutbox].filter((v) => v !== undefined).length > 1)
   throw new Error('Choose one of --published, --candidate-dir or --outbox-candidate');
@@ -52,6 +55,10 @@ function npm(cwd, args, capture = false) {
   return process.env.npm_execpath
     ? execFileSync(process.execPath, [process.env.npm_execpath, ...args], options)
     : execFileSync('npm', args, options);
+}
+
+function sha512(bytes) {
+  return 'sha512-' + createHash('sha512').update(bytes).digest('base64');
 }
 
 // Reuse the exact registry URL and integrity already committed for the second
@@ -137,6 +144,7 @@ function install(name, archive, { release, local = false, all = false } = {}) {
     ...specs,
   ]);
   const { candidate, packages } = lockedPackages(dir);
+  assert.equal(candidate.version, archive.version);
   assert.equal(candidate.integrity, archive.integrity, 'Expected the freshly packed candidate');
   for (const pkg of modules) {
     const key = 'node_modules/@nestarc/' + pkg;
@@ -149,10 +157,9 @@ function install(name, archive, { release, local = false, all = false } = {}) {
       assert.equal(packages[key].integrity, integrity, pkg);
     } else {
       const bytes = readFileSync(join(work, pkg + '-candidate.tgz'));
-      const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
       assert.equal(
         packages[key]?.integrity,
-        integrity,
+        sha512(bytes),
         'Expected the supplied ' + pkg + ' tarball',
       );
     }
@@ -210,6 +217,7 @@ function verify(name, archive, options = {}) {
 }
 
 try {
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const [archive] = JSON.parse(
     npm(
       root,
@@ -217,7 +225,11 @@ try {
       true,
     ),
   );
-  assert.equal(archive.name, '@nestarc/actions');
+  assert.equal(manifest.name, '@nestarc/actions');
+  assert.equal(archive.name, manifest.name);
+  assert.equal(archive.version, manifest.version);
+  assert.equal(archive.filename, `nestarc-actions-${manifest.version}.tgz`);
+  assert.doesNotMatch(archive.filename, /[/\\]/);
   if (candidates) {
     const files = readdirSync(candidates);
     for (const pkg of companions) {
@@ -258,6 +270,14 @@ try {
   if (localOutbox !== undefined) {
     copyFileSync(localOutbox, join(work, 'outbox-candidate.tgz'));
     verify('nest11', archive, { local: true });
+  }
+  if (destination !== undefined) {
+    const bytes = readFileSync(join(work, archive.filename));
+    assert.equal(sha512(bytes), archive.integrity, 'Actions tarball changed during verification');
+    const output = join(destination, archive.filename);
+    mkdirSync(destination, { recursive: true });
+    writeFileSync(output, bytes, { flag: 'wx' });
+    console.log('Saved verified tarball', output, archive.integrity);
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

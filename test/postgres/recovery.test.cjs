@@ -61,3 +61,29 @@ test('a policy deadline that expires while the handler runs rolls back all effec
   await assert.rejects(service.execute(actor, id), { code: 'EXPIRED' });
   assert.deepEqual(await counts(), { changes: 0, outbox: 0, executions: 0 });
 });
+
+test('expiry while recording a decision or execution rolls back the whole transaction', async (t) => {
+  const { build, store, service, propose, counts, owner } = await fixture(t);
+  const { actionId } = await propose();
+  const delayed = build({
+    store: {
+      transaction: (tenant, readOnly, work) =>
+        store.transaction(tenant, readOnly, (session) => {
+          // Advance the clock only after the real UPDATE and event INSERT have run.
+          const transition = session.transition.bind(session);
+          session.transition = async (before, after, by, deadline) => {
+            await transition(before, after, by, deadline);
+            session.now = async () => deadline;
+          };
+          return work(session);
+        }),
+    },
+  });
+  await assert.rejects(delayed.decide(reviewer, actionId, 'approve'), { code: 'EXPIRED' });
+  assert.equal((await service.get(actor, actionId)).state, 'pending');
+  await service.decide(reviewer, actionId, 'approve');
+  await assert.rejects(delayed.execute(actor, actionId), { code: 'EXPIRED' });
+  assert.equal((await service.get(actor, actionId)).state, 'approved');
+  assert.equal((await owner.query('SELECT * FROM nestarc_action_events')).rowCount, 2);
+  assert.deepEqual(await counts(), { changes: 0, outbox: 0, executions: 0 });
+});

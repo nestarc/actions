@@ -99,3 +99,42 @@ test('denies a missing policy, invalid decision, expired policy, and write via t
     code: 'STORAGE_REQUIRED',
   });
 });
+
+test('receipts cannot modify a summary or result held by a custom store', async () => {
+  class Change {
+    preview() {
+      return { version: '1', summary: { change: { title: 'original' } } };
+    }
+    execute() {
+      return { note: { title: 'saved' } };
+    }
+  }
+  Action({ ...read, name: 'notes.change', mode: 'write' })(Change);
+  let record;
+  const session = {
+    now: async () => 1,
+    findByKey: async () => record,
+    find: async () => record,
+    async insert(next) {
+      record = next;
+      return record;
+    },
+    async transition(before, after) {
+      assert.equal(before, record);
+      record = after;
+    },
+  };
+  const service = new ActionsService([new Change()], {
+    authorize: () => ({ allowed: true, version: '1' }),
+    store: { transaction: (tenant, readOnly, work) => work(session) },
+  });
+  const reviewer = { tenantId: actor.tenantId, approverId: 'reviewer' };
+  const proposed = await service.propose(actor, 'notes.change', 'ticket', {});
+  const { actionId } = proposed;
+  proposed.summary.change.title = 'modified';
+  assert.equal((await service.review(reviewer, actionId)).summary.change.title, 'original');
+  await service.decide(reviewer, actionId, 'approve');
+  const receipt = await service.execute(actor, actionId);
+  receipt.result.note.title = 'modified';
+  assert.equal((await service.get(actor, actionId)).result.note.title, 'saved');
+});

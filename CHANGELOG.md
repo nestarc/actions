@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.0]
+
+Version 0.1.0 keeps the public TypeScript API and the v1 PostgreSQL ledger from `0.1.0-alpha.0`. Existing installations can upgrade the package in place. Keep the tables and business keys intact. No SQL migration is required.
+
+### Changes since 0.1.0-alpha.0
+
+- Decisions and executions now check the deadline again after writing the ledger event. If the deadline has passed, the transaction rolls back with `EXPIRED`, including any business changes made on the same connection.
+- If a new handler parser rejects a previously stored input during approval or execution, the service returns `STALE_PLAN`. Request a fresh proposal and approval. Invalid input on a new request still returns `INVALID_INPUT`.
+- Returned summaries and results are independent copies. Updating a receipt can no longer change records held by a custom store.
+
+### Verification
+
+The [consumer tests](https://github.com/nestarc/actions/blob/v0.1.0/test/consumers/README.md#keep-the-verified-actions-tarball) can save the exact npm archive used for NestJS 11 and 12 compatibility checks and PostgreSQL recovery. CI also runs the core and PostgreSQL tests on Node.js 22.23.4.
+
 ## [0.1.0-alpha.0] - 2026-12-18
 
 First alpha release. There is no earlier Actions API or ledger to upgrade. Existing applications can opt in by registering the module. The PostgreSQL schema is installed separately.

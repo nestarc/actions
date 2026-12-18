@@ -59,6 +59,21 @@ API, tenant and actor isolation, and duplicate claims. CI adds `--recovery`
 to exercise the [database workflow](#run-the-recovery-workflow) on NestJS 11.
 This mode requires network access and cannot be combined with local archive options.
 
+## Keep the verified Actions tarball
+
+Add `--pack-destination <dir>` to any consumer run. CI uses the following command
+with a disposable database configured for the [recovery workflow](#run-the-recovery-workflow).
+
+```sh
+artifacts="$(mktemp -d)"
+npm run test:consumers -- --published --recovery --pack-destination "$artifacts"
+```
+
+The runner checks the package name, version and archive filename against the root
+`package.json`. Once all requested checks pass, it verifies the tarball's SHA-512
+digest again, saves those same bytes and prints the path and npm integrity value.
+It creates the directory if needed and fails if the output file already exists.
+
 ## Retry capability checks
 
 The Inbox fixture checks that the tenant view exposes requeue and replay and that

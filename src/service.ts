@@ -52,7 +52,29 @@ function snapshot(record: ActionRecord, now: number): ActionStatus {
   const { actionId, name, expiresAt, summary, result, state } = record;
   const expired = (state === 'pending' || state === 'approved') && expiresAt <= now;
   const current = expired ? 'expired' : state;
-  return { actionId, name, expiresAt, summary, result, state: current, next: nextStep[current] };
+  // A custom store may retain the same record across calls.
+  return {
+    actionId,
+    name,
+    expiresAt,
+    summary: jsonObject(summary),
+    result: result === null ? null : jsonObject(result),
+    state: current,
+    next: nextStep[current],
+  };
+}
+
+async function transition(
+  session: ActionSession,
+  before: ActionRecord,
+  after: ActionRecord,
+  performedBy: string,
+) {
+  await session.transition(before, after, performedBy, after.expiresAt);
+  // Recording the transition event can block after the conditional row update.
+  const now = await session.now();
+  if (after.expiresAt <= now) throw new ActionError('EXPIRED');
+  return snapshot(after, now);
 }
 
 async function plan(
@@ -116,12 +138,16 @@ export class ActionsService {
     return { version, expiresAt };
   }
 
-  private input(name: string, value: unknown) {
+  private input(
+    name: string,
+    value: unknown,
+    failure: 'INVALID_INPUT' | 'STALE_PLAN' = 'INVALID_INPUT',
+  ) {
     const { definition } = this.registry.get(name);
     try {
       return parseInput(definition.parse(parseInput(value)));
     } catch {
-      throw new ActionError('INVALID_INPUT');
+      throw new ActionError(failure);
     }
   }
 
@@ -261,7 +287,7 @@ export class ActionsService {
       if (
         record.policyVersion !== policy.version ||
         record.digest !== fingerprint(input) ||
-        record.digest !== fingerprint(this.input(name, input))
+        record.digest !== fingerprint(this.input(name, input, 'STALE_PLAN'))
       )
         throw new ActionError('STALE_PLAN');
       const preview = await plan(handler, definition.permission, { actor, input }, session.tx);
@@ -296,8 +322,7 @@ export class ActionsService {
         approverId: decision === 'approve' ? reviewer.approverId : record.approverId,
         expiresAt: deadline,
       };
-      await session.transition(record, updated, reviewer.approverId, deadline);
-      return snapshot(updated, await session.now());
+      return transition(session, record, updated, reviewer.approverId);
     });
   }
 
@@ -331,8 +356,7 @@ export class ActionsService {
       );
       const updated: ActionRecord = { ...record, state: 'executed', expiresAt: deadline, result };
       if (deadline <= (await session.now())) throw new ActionError('EXPIRED');
-      await session.transition(record, updated, owner.agentId, deadline);
-      return snapshot(updated, await session.now());
+      return transition(session, record, updated, owner.agentId);
     });
   }
 }

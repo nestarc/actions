@@ -64,6 +64,26 @@ test('approval requires the stored summary to match the live preview', async (t)
   assert.equal((await counts()).changes, 0);
 });
 
+test('a new parser rejecting a stored input invalidates its approval', async (t) => {
+  const { store, propose, service, counts } = await fixture(t);
+  const { actionId, name } = await propose();
+  class Changed extends RoleChange {}
+  Action({
+    name,
+    mode: 'write',
+    permission: name,
+    parse() {
+      throw new Error('The role is no longer supported');
+    },
+  })(Changed);
+  const updated = new ActionsService([new Changed()], { store, authorize });
+  await assert.rejects(updated.decide(reviewer, actionId, 'approve'), { code: 'STALE_PLAN' });
+  await service.decide(reviewer, actionId, 'approve');
+  await assert.rejects(updated.execute(actor, actionId), { code: 'STALE_PLAN' });
+  assert.equal((await service.get(actor, actionId)).state, 'approved');
+  assert.equal((await counts()).changes, 0);
+});
+
 test('renewing a revoked grant cannot resurrect its old approval', async (t) => {
   const { owner, service, approve, counts } = await fixture(t);
   const id = await approve();

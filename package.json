@@ -1,7 +1,15 @@
 {
   "name": "@nestarc/actions",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0",
   "description": "Delegated actions with scoped permissions, human approval, and transactional execution for NestJS.",
+  "keywords": [
+    "nestjs",
+    "agent",
+    "authorization",
+    "approval",
+    "postgresql",
+    "idempotency"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
