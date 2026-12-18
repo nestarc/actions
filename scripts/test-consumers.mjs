@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { parseArgs } from 'node:util';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { values } = parseArgs({
+  options: {
+    'outbox-candidate': { type: 'string' },
+    'candidate-dir': { type: 'string' },
+    recovery: { type: 'boolean' },
+  },
+});
+const candidates = values['candidate-dir'];
+if (values.recovery && !candidates) throw new Error('--recovery needs --candidate-dir');
+if (candidates && values['outbox-candidate'])
+  throw new Error('Choose either --candidate-dir or --outbox-candidate');
+const localOutbox = values['outbox-candidate'];
+const outboxPath = 'node_modules/@nestarc/outbox';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const fixtures = join(root, 'test', 'consumers');
+const work = mkdtempSync(join(tmpdir(), 'nestarc-actions-consumers-'));
+// Keep unpublished archives out of npm's persistent registry cache.
+const localCache = ['--cache', join(work, 'npm-cache')];
+const strict = ['--strict-peer-deps', '--ignore-scripts', '--no-audit', '--no-fund'];
+
+function npm(cwd, args, capture = false) {
+  const options = {
+    cwd,
+    stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'],
+    encoding: 'utf8',
+  };
+  return process.env.npm_execpath
+    ? execFileSync(process.execPath, [process.env.npm_execpath, ...args], options)
+    : execFileSync('npm', args, options);
+}
+
+// Reuse the exact registry URL and integrity already committed for the second
+// Outbox release. The rest of the NestJS 11 dependency graph stays pinned.
+function pinOutbox(dir, release) {
+  const manifestFile = join(dir, 'package.json');
+  const lockFile = join(dir, 'package-lock.json');
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+  manifest.dependencies['@nestarc/outbox'] = release.version;
+  lock.packages[''].dependencies['@nestarc/outbox'] = release.version;
+  lock.packages[outboxPath] = release;
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+  writeFileSync(lockFile, JSON.stringify(lock));
+}
+function lockedPackages(dir) {
+  const { packages } = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+  const candidate = packages['node_modules/@nestarc/actions'];
+  delete packages[''];
+  delete packages['node_modules/@nestarc/actions'];
+  return { candidate, packages };
+}
+
+// Preserve the released fixture lockfiles. Only edit disposable copies.
+function prepareCandidates(dir, name) {
+  const manifestFile = join(dir, 'package.json');
+  const lockFile = join(dir, 'package-lock.json');
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+  const pinned = lockedPackages(join(fixtures, 'nest11')).packages;
+  function add(pkg) {
+    const key = 'node_modules/' + pkg;
+    const entry = pinned[key];
+    lock.packages[key] = entry;
+    manifest.dependencies[pkg] = entry.version;
+    lock.packages[''].dependencies[pkg] = entry.version;
+  }
+  if (name === 'nest12') {
+    // The baseline omits tenancy. Reuse its locked transitive dependencies.
+    add('@opentelemetry/api');
+    for (const [key, entry] of Object.entries(pinned)) {
+      if (!key.startsWith('node_modules/@nestarc/')) lock.packages[key] ??= entry;
+    }
+  }
+  if (name === 'recovery') {
+    add('@nestarc/inbox');
+    // Idempotency also consumes the fixture's dev-only pg types as an optional peer.
+    const types = lock.packages['node_modules/@types/pg'];
+    delete types.dev;
+    types.devOptional = true;
+    delete manifest.dependencies['@nestarc/actions'];
+    delete lock.packages[''].dependencies['@nestarc/actions'];
+    delete lock.packages['node_modules/@nestarc/actions'];
+    delete lock.packages['../..'];
+  }
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+  writeFileSync(lockFile, JSON.stringify(lock));
+}
+
+function install(name, archive, { release, local = false, all = false } = {}) {
+  const dir = mkdtempSync(join(work, name + '-'));
+  const fixture = name === 'recovery' ? join(root, 'examples', 'prisma') : join(fixtures, name);
+  for (const file of ['package.json', 'package-lock.json']) {
+    copyFileSync(join(fixture, file), join(dir, file));
+  }
+  if (release) pinOutbox(dir, release);
+  if (all) prepareCandidates(dir, name);
+  const expected = lockedPackages(dir).packages;
+  const modules = all ? ['outbox', 'audit-log', 'tenancy', 'idempotency'] : local ? ['outbox'] : [];
+  const tarballs = modules.map((pkg) => '../' + pkg + '-candidate.tgz');
+
+  npm(dir, [
+    'install',
+    ...strict,
+    ...localCache,
+    '--package-lock-only',
+    '--offline',
+    '--save-exact',
+    '../' + archive.filename,
+    ...tarballs,
+  ]);
+  const { candidate, packages } = lockedPackages(dir);
+  assert.equal(candidate.integrity, archive.integrity, 'Expected the freshly packed candidate');
+  for (const pkg of modules) {
+    const bytes = readFileSync(join(work, pkg + '-candidate.tgz'));
+    const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+    const key = 'node_modules/@nestarc/' + pkg;
+    assert.equal(packages[key]?.integrity, integrity, 'Expected the supplied ' + pkg + ' tarball');
+    expected[key] = packages[key];
+  }
+  assert.deepEqual(packages, expected, 'Consumer lock drifted');
+  npm(dir, ['ci', ...strict, '--include=dev']);
+  npm(dir, ['ls', '--all'], true);
+  return { dir, packages };
+}
+
+function verify(name, archive, options = {}) {
+  const { dir, packages } = install(name, archive, options);
+  const local = options.local || options.all;
+  const extras = name === 'nest11' ? ['extras'] : [];
+  if (options.all) extras.push('candidates');
+  copyFileSync(join(fixtures, 'consumer.ts'), join(dir, 'consumer.ts'));
+  for (const extra of extras)
+    copyFileSync(
+      join(fixtures, extra === 'extras' ? name : '', extra + '.ts'),
+      join(dir, extra + '.ts'),
+    );
+
+  execFileSync(
+    process.execPath,
+    [
+      'node_modules/typescript/bin/tsc',
+      '--module',
+      'NodeNext',
+      '--target',
+      'ES2022',
+      '--types',
+      'node',
+      '--strict',
+      '--experimentalDecorators',
+      '--emitDecoratorMetadata',
+      'consumer.ts',
+      ...extras.map((extra) => extra + '.ts'),
+    ],
+    { cwd: dir, stdio: 'inherit' },
+  );
+  for (const entry of ['consumer', ...extras]) {
+    const args = [entry + '.js'];
+    if (local) args.push('--expect-conditional-retry');
+    execFileSync(process.execPath, args, { cwd: dir, stdio: 'inherit' });
+  }
+  console.log(
+    name +
+      ' / Outbox ' +
+      packages[outboxPath].version +
+      (local ? ' (candidate)' : '') +
+      ' packed consumer passed',
+  );
+}
+
+try {
+  const [archive] = JSON.parse(
+    npm(
+      root,
+      ['pack', ...localCache, '--json', '--ignore-scripts', '--pack-destination', work],
+      true,
+    ),
+  );
+  assert.equal(archive.name, '@nestarc/actions');
+  if (candidates) {
+    const files = readdirSync(candidates);
+    for (const pkg of ['outbox', 'audit-log', 'tenancy', 'idempotency']) {
+      const matching = files.filter(
+        (f) => f.startsWith('nestarc-' + pkg + '-') && f.endsWith('.tgz'),
+      );
+      assert.equal(matching.length, 1, 'Expected one npm pack archive for ' + pkg);
+      copyFileSync(join(candidates, matching[0]), join(work, pkg + '-candidate.tgz'));
+    }
+    verify('nest11', archive, { all: true });
+    verify('nest12', archive, { all: true });
+    if (values.recovery) {
+      const { dir } = install('recovery', archive, { all: true });
+      const example = join(root, 'examples', 'prisma');
+      for (const file of ['prisma', 'tsconfig.json', 'src/store.ts', 'src/smoke.ts']) {
+        cpSync(join(example, file), join(dir, file), { recursive: true });
+      }
+      for (const file of ['report-retry.cjs', 'outbox-retry.cjs', 'role-change.cjs']) {
+        copyFileSync(join(root, 'examples', file), join(dir, file));
+      }
+      // Preserve the example's relative import of ../../role-change.cjs.
+      copyFileSync(join(fixtures, 'recovery.cjs'), join(dir, 'recovery.cjs'));
+      npm(dir, ['run', 'build']);
+      cpSync(join(dir, 'dist'), join(dir, 'prisma', 'dist'), { recursive: true });
+      execFileSync(process.execPath, ['prisma/dist/smoke.js'], { cwd: dir, stdio: 'inherit' });
+      execFileSync(process.execPath, ['recovery.cjs'], { cwd: dir, stdio: 'inherit' });
+    }
+  } else {
+    verify('nest11', archive);
+    const release = lockedPackages(join(fixtures, 'nest12')).packages[outboxPath];
+    verify('nest11', archive, { release });
+    verify('nest12', archive);
+  }
+  if (localOutbox !== undefined) {
+    copyFileSync(localOutbox, join(work, 'outbox-candidate.tgz'));
+    verify('nest11', archive, { local: true });
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

@@ -1,0 +1,29 @@
+{
+  "name": "actions-example-nest12",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "tsc && node --test dist/tools.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@nestarc/actions": "file:../..",
+    "@nestjs/ai": "1.0.0",
+    "@nestjs/common": "12.7.2",
+    "@nestjs/core": "12.7.2",
+    "@nestjs/mcp": "1.0.0",
+    "@nestjs/resilience": "1.0.0",
+    "@nestjs/testing": "12.7.2",
+    "@types/node": "24.19.5",
+    "ai": "7.1.14",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/json-schema": "7.0.15"
+  }
+}

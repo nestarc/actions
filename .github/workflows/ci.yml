@@ -1,0 +1,47 @@
+name: Verify Actions
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: actions_test
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: actions_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U actions_test"
+          --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      ACTIONS_TEST_DATABASE_URL: postgresql://actions_test:ci-only@127.0.0.1:5432/actions_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --strict-peer-deps --ignore-scripts
+      - run: npm run check
+      - run: npm run example
+      - name: NestJS 12 AI and MCP tools
+        working-directory: examples/nest12
+        run: |
+          npm ci --strict-peer-deps --ignore-scripts
+          npm test
+      - name: NestJS 11 Prisma, audit and Outbox
+        working-directory: examples/prisma
+        run: |
+          npm ci --strict-peer-deps --ignore-scripts
+          npm run smoke

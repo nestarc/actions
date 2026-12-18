@@ -1,0 +1,19 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Member {
+  tenantId String @map("tenant_id")
+  memberId String @map("member_id")
+  role     String
+  version  Int
+
+  @@id([tenantId, memberId])
+  @@map("demo_members")
+}

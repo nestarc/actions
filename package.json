@@ -1,0 +1,59 @@
+{
+  "name": "@nestarc/actions",
+  "version": "0.1.0-alpha.0",
+  "description": "Delegated actions with scoped permissions, human approval, and transactional execution for NestJS.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nestarc/actions.git"
+  },
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1"
+  },
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres/index.d.ts",
+      "default": "./dist/postgres/index.js"
+    },
+    "./sql/*.sql": "./sql/*.sql"
+  },
+  "files": [
+    "dist",
+    "sql",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test test/*.test.cjs",
+    "test:postgres": "npm run build && node scripts/test-postgres.mjs",
+    "test:consumers": "npm run build && node scripts/test-consumers.mjs",
+    "example": "npm run build && node examples/read.cjs",
+    "format:check": "prettier --check src test/*.test.cjs test/postgres 'test/consumers/**/*.ts' 'test/consumers/*.cjs' examples/*.cjs 'examples/nest12/*.ts' 'examples/prisma/src/*.ts' scripts/*.mjs",
+    "check": "npm run format:check && npm test && npm run test:postgres && npm run test:consumers"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^11.2.8 || ^12.0.1",
+    "@nestjs/core": "^11.2.8 || ^12.0.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/common": "11.2.8",
+    "@nestjs/core": "11.2.8",
+    "@types/node": "24.19.5",
+    "pg": "8.23.1",
+    "prettier": "3.8.2",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "typescript": "5.9.3"
+  }
+}
