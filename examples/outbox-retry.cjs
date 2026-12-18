@@ -1,4 +1,4 @@
-// Optional host adapter for the Outbox candidate with failure tracking enabled.
+// Optional host adapter for the Outbox 0.5.0 with failure tracking enabled.
 const { ActionError } = require('@nestarc/actions');
 const { outcome } = require('./report-retry.cjs');
 

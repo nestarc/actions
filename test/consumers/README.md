@@ -20,7 +20,7 @@ fixture includes `@opentelemetry/api` for tenancy's public declarations.
 The published audit-log 0.9.0 is covered only on NestJS 11. Its `audit-log-options.interface.d.ts`
 imports `RouteInfo` from `@nestjs/common/interfaces`. In an isolated NestJS 12.7.2
 install, strict NodeNext compilation fails on this import with TS2307. The NestJS 12
-baseline omits that integration. The local candidate resolves the type from the public NestJS middleware API. No
+baseline omits that integration. Audit Log 0.9.1 resolves the type from the public NestJS middleware API. No
 peer overrides or library type-check exemptions are used.
 
 The runner adds the Actions candidate to a temporary copy of each lockfile. For
@@ -37,10 +37,32 @@ reject access outside the grant. They exercise API key tenant validation and Out
 metadata, and resolve the PostgreSQL adapter and initial SQL migration from the archive.
 The NestJS 11 fixture also checks audit actor context, tenant context and in-memory duplicate claims.
 
+## Verify published packages
+
+```sh
+npm run test:consumers -- --published
+# Set ACTIONS_TEST_DATABASE_URL as described in the recovery workflow below.
+npm run test:consumers -- --published --recovery
+```
+
+The published mode packs only Actions locally. It installs the four dependencies
+in [published.json](published.json) from the public npm registry on both NestJS
+11.2.8 and 12.7.2. Tenancy 0.16.7, Idempotency 1.1.0, Audit Log 0.9.1 and
+Outbox 0.5.0 run together with strict peer and NodeNext checks. Inbox 0.2.0
+runs only on NestJS 11. The three older combinations above remain available
+through the default command.
+
+The runner uses a fresh npm cache for each invocation. Before installation it
+checks each release's exact version, registry tarball URL and SHA-512 integrity,
+and rejects unrelated lockfile changes. It also checks the conditional retry
+API, tenant and actor isolation, and duplicate claims. CI adds `--recovery`
+to exercise the [database workflow](#run-the-recovery-workflow) on NestJS 11.
+This mode requires network access and cannot be combined with local archive options.
+
 ## Retry capability checks
 
 The Inbox fixture checks that the tenant view exposes requeue and replay and that
-the TypeScript requeue input requires `expectedVersion`. Both pinned Outbox releases
+the TypeScript requeue input requires `expectedVersion`. Both baseline Outbox releases
 expose `retry(id)` and lack `retryIfUnchanged` on the tenant view. An operation approved
 for a particular revision must stay disabled when conditional retry is unavailable.
 The checks inspect the API surface without calling any retry, requeue or replay method.
@@ -59,10 +81,9 @@ transactional behavior. Run `npm run test:postgres` separately for Actions trans
 
 ## Verify local candidates
 
-Use the four trusted companion archives from the same development run. The published
-versions in the table above have different contents from local builds with the same
-version. The runner verifies the integrity of each selected archive in the consumer
-lockfile. It never falls back to a published release for a requested candidate.
+Use four trusted companion archives from the same development run. Local builds
+can differ from the published packages even when their version strings match.
+The runner verifies the integrity of each selected archive in the consumer lockfile. It never falls back to a published release for a requested candidate.
 
 From the Actions checkout, with the sibling checkouts and their build dependencies
 installed, create one fresh directory for this run.
@@ -92,6 +113,8 @@ database because Inbox workers read tables in the public schema. A process kille
 during a run can leave a database with the prefix `actions_recovery_` behind.
 
 ```sh
+npm run test:consumers -- --published --recovery
+# For local builds, use the archives created above instead.
 npm run test:consumers -- --candidate-dir "$artifacts" --recovery
 ```
 
@@ -104,6 +127,9 @@ failure can be requeued in the transaction that consumes its approval.
 
 - Two approved requests race. One queues the original event. A ledger failure rolls
   back the queue change, and a new failure invalidates the old approval.
+- Two PostgreSQL Idempotency clients compete for one scoped claim. Only the owner
+  can complete it. A fresh client retrieves the action ID, and the ledger checks
+  the current grant again, including after revocation.
 - The receiver accepts the event, restarts and handles 100 duplicate deliveries.
   The report update, completion record and Inbox completion commit together.
 - A lost acknowledgement after receiver commit leaves a failed sender record.

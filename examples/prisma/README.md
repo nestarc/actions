@@ -1,7 +1,7 @@
 # Verify one role change with NestJS 11, Prisma and PostgreSQL
 
 This optional consumer exercises the local Actions build alongside the published
-`@nestarc/tenancy` 0.16.6, `@nestarc/audit-log` 0.9.0 and `@nestarc/outbox` 0.4.1
+`@nestarc/tenancy` 0.16.7, `@nestarc/audit-log` 0.9.1 and `@nestarc/outbox` 0.5.0
 packages. It uses NestJS 11.2.8 and Prisma 7.10.1. Run from the checkout root with
 Node.js 24.23.0 and a dedicated local PostgreSQL 16 test database.
 

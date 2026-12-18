@@ -77,9 +77,9 @@ Never take identity, authorization or a decision from model input. Only work per
 | [Prisma and audit](examples/prisma/README.md) | NestJS 11, tenant context, transactional audit and Outbox with PostgreSQL                                  |
 | [AI and MCP](examples/nest12/README.md)       | NestJS 12, fake model and in-memory MCP client with proposal and status tools only                         |
 
-[Report retry](examples/report-retry.cjs) demonstrates how a host can gate one failed delivery attempt on receiver evidence. The standard tests use a local demonstration table. The [Outbox adapter](examples/outbox-retry.cjs) uses the candidate's tenant-scoped API and an optional failure-token migration. Published Outbox 0.4.1 and 0.4.2 lack that API, so delegated retries stay disabled on those releases. A queued or sent event still needs receiver confirmation.
+[Report retry](examples/report-retry.cjs) demonstrates how a host can gate one failed delivery attempt on receiver evidence. The standard tests use a local demonstration table. The [Outbox adapter](examples/outbox-retry.cjs) uses the tenant-scoped API in Outbox 0.5.0. Enable failure tracking with its optional migration before offering retries. Published Outbox 0.4.1 and 0.4.2 lack that API, so delegated retries stay disabled on those releases. A queued or sent event still needs receiver confirmation.
 
-The [candidate tests](test/consumers/README.md#verify-local-candidates) check all four companion builds on NestJS 11 and 12. On NestJS 11 the optional recovery test also runs real Outbox and Inbox workers against a disposable database.
+The [published package tests](test/consumers/README.md#verify-published-packages) install Tenancy 0.16.7, Idempotency 1.1.0, Audit Log 0.9.1 and Outbox 0.5.0 from npm on NestJS 11 and 12. Run `npm run test:consumers -- --published`. With `ACTIONS_TEST_DATABASE_URL` configured for a disposable local database, add `--recovery` to exercise the NestJS 11 Prisma example and the Outbox and Inbox workers.
 
 The two optional examples install their own dependencies.
 

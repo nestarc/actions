@@ -8,6 +8,7 @@ const { PrismaPg } = require('@prisma/adapter-pg');
 const { PrismaClient } = require('./dist/generated/prisma/client.js');
 const { ActionsService } = require('@nestarc/actions');
 const { PostgresActionStore } = require('@nestarc/actions/postgres');
+const { PostgresStorage } = require('@nestarc/idempotency/postgres');
 const { OutboxModule, OutboxPoller, OutboxTenantAdminService } = require('@nestarc/outbox');
 const { InboxService, InboxPermanentError } = require('@nestarc/inbox');
 const { ReportRetry } = require('./report-retry.cjs');
@@ -24,6 +25,7 @@ const tenant = actor.tenantId;
 async function setup(pool) {
   for (const script of [
     '@nestarc/actions/sql/001-actions.sql',
+    '@nestarc/idempotency/sql/init.sql',
     '@nestarc/outbox/src/sql/create-outbox-table.sql',
     '@nestarc/outbox/src/sql/enable-failure-tokens.sql',
     '@nestarc/inbox/sql/create-inbox-table.sql',
@@ -200,7 +202,31 @@ async function test(pool, prisma) {
   assert.equal(await state(event), 'FAILED');
   const second = await register(event, 'rolled_back');
   const next = await approve(second, 'c');
-  await actions.execute(actor, next);
+  // Two transports share a claim. Only cache the action ID and authorize the lookup again.
+  const key = JSON.stringify([
+    tenant,
+    actor.principalId,
+    actor.agentId,
+    actor.grantId,
+    'report.retry',
+    next,
+  ]);
+  const claim = () => new PostgresStorage({ pool }).create(key, undefined, 60);
+  const claims = await Promise.all([claim(), claim()]);
+  const owners = claims.filter((entry) => entry.acquired);
+  assert.equal(owners.length, 1);
+  const receipt = await actions.execute(actor, next);
+  const storage = new PostgresStorage({ pool });
+  const response = { statusCode: 202, body: next };
+  assert.equal(await storage.complete(key, randomUUID(), response, 60), 'stale');
+  assert.equal(await storage.complete(key, owners[0].token, response, 60), 'ok');
+  assert.equal((await claim()).acquired, false);
+  const restored = await new PostgresStorage({ pool }).get(key);
+  assert.equal(restored.status, 'COMPLETED');
+  assert.equal(restored.responseBody, next);
+  assert.deepEqual(await build().get(actor, restored.responseBody), receipt);
+  allowed.delete(second);
+  await assert.rejects(build().get(actor, restored.responseBody), { code: 'FORBIDDEN' });
   assert.equal(await state(event), 'PENDING');
 
   const envelope = (record) => ({
@@ -299,7 +325,7 @@ async function main() {
     }
   }
   console.log(
-    'Passed conditional retry, rollback, repeated failure, worker restart, 100 duplicate deliveries, lost acknowledgement and stale revision.',
+    'Passed conditional retry, rollback, repeated failure, PostgreSQL duplicate claims, revoked access, worker restart, 100 duplicate deliveries, lost acknowledgement and stale revision.',
   );
 }
 main().catch((error) => {

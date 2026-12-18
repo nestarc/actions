@@ -34,6 +34,8 @@ jobs:
           node-version-file: .nvmrc
       - run: npm ci --strict-peer-deps --ignore-scripts
       - run: npm run check
+      - name: Public Nestarc packages and PostgreSQL recovery
+        run: npm run test:consumers -- --published --recovery
       - run: npm run example
       - name: NestJS 12 AI and MCP tools
         working-directory: examples/nest12

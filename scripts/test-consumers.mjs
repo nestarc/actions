@@ -19,17 +19,25 @@ const { values } = parseArgs({
   options: {
     'outbox-candidate': { type: 'string' },
     'candidate-dir': { type: 'string' },
+    published: { type: 'boolean' },
     recovery: { type: 'boolean' },
   },
 });
 const candidates = values['candidate-dir'];
-if (values.recovery && !candidates) throw new Error('--recovery needs --candidate-dir');
-if (candidates && values['outbox-candidate'])
-  throw new Error('Choose either --candidate-dir or --outbox-candidate');
 const localOutbox = values['outbox-candidate'];
+const published = values.published;
+if ([published, candidates, localOutbox].filter((v) => v !== undefined).length > 1)
+  throw new Error('Choose one of --published, --candidate-dir or --outbox-candidate');
+if (values.recovery && !candidates && !published)
+  throw new Error('--recovery needs --published or --candidate-dir');
+const companions = ['outbox', 'audit-log', 'tenancy', 'idempotency'];
+const registry = 'https://registry.npmjs.org/';
 const outboxPath = 'node_modules/@nestarc/outbox';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixtures = join(root, 'test', 'consumers');
+const releases = published
+  ? JSON.parse(readFileSync(join(fixtures, 'published.json'), 'utf8'))
+  : null;
 const work = mkdtempSync(join(tmpdir(), 'nestarc-actions-consumers-'));
 // Keep unpublished archives out of npm's persistent registry cache.
 const localCache = ['--cache', join(work, 'npm-cache')];
@@ -68,7 +76,7 @@ function lockedPackages(dir) {
 }
 
 // Preserve the released fixture lockfiles. Only edit disposable copies.
-function prepareCandidates(dir, name) {
+function prepareCompanions(dir, name) {
   const manifestFile = join(dir, 'package.json');
   const lockFile = join(dir, 'package-lock.json');
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
@@ -110,39 +118,56 @@ function install(name, archive, { release, local = false, all = false } = {}) {
     copyFileSync(join(fixture, file), join(dir, file));
   }
   if (release) pinOutbox(dir, release);
-  if (all) prepareCandidates(dir, name);
+  if (all) prepareCompanions(dir, name);
   const expected = lockedPackages(dir).packages;
-  const modules = all ? ['outbox', 'audit-log', 'tenancy', 'idempotency'] : local ? ['outbox'] : [];
-  const tarballs = modules.map((pkg) => '../' + pkg + '-candidate.tgz');
+  const modules = all ? companions : local ? ['outbox'] : [];
+  const specs = modules.map((pkg) =>
+    published ? '@nestarc/' + pkg + '@' + releases[pkg].version : '../' + pkg + '-candidate.tgz',
+  );
+  const source = published ? ['--registry=' + registry, '--prefer-online'] : ['--offline'];
 
   npm(dir, [
     'install',
     ...strict,
     ...localCache,
     '--package-lock-only',
-    '--offline',
+    ...source,
     '--save-exact',
     '../' + archive.filename,
-    ...tarballs,
+    ...specs,
   ]);
   const { candidate, packages } = lockedPackages(dir);
   assert.equal(candidate.integrity, archive.integrity, 'Expected the freshly packed candidate');
   for (const pkg of modules) {
-    const bytes = readFileSync(join(work, pkg + '-candidate.tgz'));
-    const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
     const key = 'node_modules/@nestarc/' + pkg;
-    assert.equal(packages[key]?.integrity, integrity, 'Expected the supplied ' + pkg + ' tarball');
+    if (published) {
+      const { version, integrity } = releases[pkg];
+      const url = registry + '@nestarc/' + pkg + '/-/' + pkg + '-' + version + '.tgz';
+      assert.equal(packages[key]?.version, version, pkg);
+      assert.equal(packages[key].resolved, url, pkg);
+      assert.match(integrity, /^sha512-/);
+      assert.equal(packages[key].integrity, integrity, pkg);
+    } else {
+      const bytes = readFileSync(join(work, pkg + '-candidate.tgz'));
+      const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+      assert.equal(
+        packages[key]?.integrity,
+        integrity,
+        'Expected the supplied ' + pkg + ' tarball',
+      );
+    }
     expected[key] = packages[key];
   }
   assert.deepEqual(packages, expected, 'Consumer lock drifted');
-  npm(dir, ['ci', ...strict, '--include=dev']);
+  const publicInstall = published ? [...localCache, '--registry=' + registry] : [];
+  npm(dir, ['ci', ...strict, '--include=dev', ...publicInstall]);
   npm(dir, ['ls', '--all'], true);
   return { dir, packages };
 }
 
 function verify(name, archive, options = {}) {
   const { dir, packages } = install(name, archive, options);
-  const local = options.local || options.all;
+  const conditional = options.local || options.all;
   const extras = name === 'nest11' ? ['extras'] : [];
   if (options.all) extras.push('candidates');
   copyFileSync(join(fixtures, 'consumer.ts'), join(dir, 'consumer.ts'));
@@ -172,14 +197,14 @@ function verify(name, archive, options = {}) {
   );
   for (const entry of ['consumer', ...extras]) {
     const args = [entry + '.js'];
-    if (local) args.push('--expect-conditional-retry');
+    if (conditional) args.push('--expect-conditional-retry');
     execFileSync(process.execPath, args, { cwd: dir, stdio: 'inherit' });
   }
   console.log(
     name +
       ' / Outbox ' +
       packages[outboxPath].version +
-      (local ? ' (candidate)' : '') +
+      (published ? ' (npm)' : conditional ? ' (candidate)' : '') +
       ' packed consumer passed',
   );
 }
@@ -195,13 +220,17 @@ try {
   assert.equal(archive.name, '@nestarc/actions');
   if (candidates) {
     const files = readdirSync(candidates);
-    for (const pkg of ['outbox', 'audit-log', 'tenancy', 'idempotency']) {
+    for (const pkg of companions) {
       const matching = files.filter(
         (f) => f.startsWith('nestarc-' + pkg + '-') && f.endsWith('.tgz'),
       );
       assert.equal(matching.length, 1, 'Expected one npm pack archive for ' + pkg);
       copyFileSync(join(candidates, matching[0]), join(work, pkg + '-candidate.tgz'));
     }
+  }
+  if (published || candidates) {
+    if (published)
+      console.log('npm:', companions.map((pkg) => pkg + '@' + releases[pkg].version).join(', '));
     verify('nest11', archive, { all: true });
     verify('nest12', archive, { all: true });
     if (values.recovery) {

@@ -1,0 +1,18 @@
+{
+  "audit-log": {
+    "version": "0.9.1",
+    "integrity": "sha512-VhX5WSN0YSwsEvATfUwmvSlIPpTb7his02EI2J/Yhe8t36u5Fb9u+eRCmZ6mQa0oIRKX67YnLSoGJeobJgQUhQ=="
+  },
+  "idempotency": {
+    "version": "1.1.0",
+    "integrity": "sha512-9eOOeHAhS5EKJvi9pijrtoclCfEI0Bjyj55vyZqjuv27K7adwOShkRpYIicsD6RSTwrpDujjGFlqtsOQO7ipnQ=="
+  },
+  "outbox": {
+    "version": "0.5.0",
+    "integrity": "sha512-Q6uV0cv4IuLwoCVKH1IGjeJjBNrfWzeFjd0V9y2rJcBc0DsCnGte0UXhs9Nz16Cxsfm6zeeNlkfOr8trYy9XrA=="
+  },
+  "tenancy": {
+    "version": "0.16.7",
+    "integrity": "sha512-C8Jzt0A+S2/53gTLoNw6SSmecIiHbS8BbC75o8wc9k7Xb185JIxUJzssNj4Zr7RysIZMsT9sAcy66JQWpwa6Fg=="
+  }
+}

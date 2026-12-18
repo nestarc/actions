@@ -17,7 +17,7 @@ Initial development build. There is no earlier Actions API or ledger to upgrade.
 | Core and package installation | Run `npm run check`. The [matrix](test/consumers/README.md) lists the exact released dependencies per fixture.                                                                                                |
 | Database upgrade and rollback | [PostgreSQL tests](test/postgres/roles.test.cjs) read v1 records before and after adding and removing the expiry index. [Recovery tests](test/postgres/guards.test.cjs) verify access after disabling writes. |
 | Local transaction failures    | Run the [Prisma smoke test](examples/prisma/README.md) to force audit, domain event and ledger failures before testing replay.                                                                                |
-| NestJS 12 integrations        | Run [the transport tests](examples/nest12/README.md). Strict NodeNext consumers can load the local audit-log, tenancy, idempotency and Outbox builds together. Inbox stays on NestJS 11.                      |
-| Report recovery               | [Candidate recovery tests](test/consumers/README.md#verify-local-candidates) cover two approvals, worker restarts, duplicate delivery and a lost acknowledgement.                                             |
+| NestJS 12 integrations        | Run [the transport tests](examples/nest12/README.md). Strict NodeNext consumers load the four published companions together. Inbox stays on NestJS 11.                                                        |
+| Report recovery               | [Published package tests](test/consumers/README.md#verify-published-packages) cover two approvals, worker restarts, duplicate delivery and a lost acknowledgement.                                            |
 
-The two-workflow preview still depends on compatible published packages. Local tests use a shared PostgreSQL instance, an in-process publisher and no live model.
+Run `npm run test:consumers -- --published --recovery` with a disposable PostgreSQL database. The role change and report retry tests use published companion packages, an in-process publisher and no live model.
