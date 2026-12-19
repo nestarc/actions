@@ -1,4 +1,11 @@
-# P08 · Can a reissued permission revive an old approval?
+# Actions verification
+
+- [P01–P07 evidence guide](approval-rules.md) maps each rule
+  to the implementation, a PostgreSQL observation and any related AnTT claim.
+- [0.2.0 final report](releases/0.2.0.md) records the released artifact,
+  the CI checks and the conditions for upgrading.
+
+## P08 · Can a reissued permission revive an old approval?
 
 **Host policy.** When a person approves a role change, their permission
 to approve that change must remain valid until execution. Once withdrawn, that
@@ -8,8 +15,8 @@ same permission. A fresh proposal and approval can still succeed.
 ## Completion and scope
 
 All 23 research stages have reproducible results. The [completion report](p08/completion.md)
-lists the fault controls, assumptions and release boundary. The development
-build now includes an optional [approval binding and migration](p08/adoption.md).
+lists the fault controls, assumptions and release boundary. Version 0.2.0
+includes an optional [approval binding and migration](p08/adoption.md).
 Replication, receiver recovery and external delivery remain research fixtures.
 
 | Stage                             | What the experiment established                                                                               | Reproduce               |
@@ -55,7 +62,7 @@ approver ID, action ID and permission name unchanged. Execute the original actio
 | Policy                  | Result       | Stored state | Role changes | Outbox rows | Execution events |
 | ----------------------- | ------------ | ------------ | -----------: | ----------: | ---------------: |
 | Original v0.1.0 example | `COMMIT`     | `executed`   |            1 |           1 |                1 |
-| Development example     | `STALE_PLAN` | `approved`   |            0 |           0 |                0 |
+| v0.2.0 example          | `STALE_PLAN` | `approved`   |            0 |           0 |                0 |
 | Permission revision     | `STALE_PLAN` | `approved`   |            0 |           0 |                0 |
 | Permission issuance ID  | `STALE_PLAN` | `approved`   |            0 |           0 |                0 |
 
@@ -69,7 +76,7 @@ permission key per tenant and action during approval. They use the approval
 transaction and the example's permission locks. At execution, an absent
 permission yields `FORBIDDEN`. A missing or mismatched binding yields
 `STALE_PLAN`. The host must request fresh intent and a new business key.
-The [development example](../examples/role-change.cjs) uses a UUID and
+The [v0.2.0 example](../examples/role-change.cjs) uses a UUID and
 the optional binding table from migration 003.
 
 **Which key to use?** The example changes the revision on every update.
@@ -103,7 +110,7 @@ and drops schemas and roles. P08-11 through P08-21 and P08-23 always start
 their own containers. See the [full run](p08/completion.md#reproduce) for
 the AnTT prerequisites and remaining commands.
 
-The original v0.1.0 comparison passed 46 of 47 database tests. The development
+The original v0.1.0 comparison passed 46 of 47 database tests. The v0.2.0
 build passes all 47 and both model tests. Every mismatch fails the command.
 The [P08-4 control](p08/refinement.md) still reproduces the old failure
 by explicitly selecting the legacy execution check.
