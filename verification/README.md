@@ -16,6 +16,9 @@ uses AnTT to generate 232 paths and replays them against PostgreSQL with
 `npm run verify:p08-5`. [P08-6 · Worker loss and commit recovery](p08/recovery.md)
 uses new worker processes to retry the original action after a crash or lost
 commit acknowledgement with `npm run verify:p08-6`.
+[P08-7 · Lost delivery responses](p08/delivery.md) connects Actions, Outbox
+and Inbox across two PostgreSQL databases. Run `npm run verify:p08-7` to drop
+HTTP responses after the receiver commits and check actual redeliveries.
 
 ## Finding
 
@@ -100,6 +103,7 @@ rollback when approval recording fails.
 
 The sequential checks assume a valid deadline, a stable target, an authorized
 caller and retained receipts. The AnTT proof covers the abstract issuance ID
-protocol. P08-4 tests the implementation on a bounded set of paths. A general
-refinement proof and external delivery remain open. The experiments leave the
-shipped policy, schema and runtime unchanged.
+protocol. P08-4 tests the implementation on a bounded set of paths. P08-7
+checks HTTP delivery to an Inbox handler that writes through its transaction.
+A general refinement proof and effects outside that transaction remain open.
+The experiments leave the shipped policy, schema and runtime unchanged.

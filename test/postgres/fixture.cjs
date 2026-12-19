@@ -110,4 +110,4 @@ async function fixture(t) {
   }
   return { service, store, pool, owner, build, propose, approve, counts, schema };
 }
-module.exports = { fixture, runtimePool, actor, reviewer, input, name, sql };
+module.exports = { fixture, runtimePool, testDatabaseUrl, actor, reviewer, input, name, sql };
