@@ -9,7 +9,7 @@ const tables = ['member_history', 'effect_receipts', 'nestarc_inbox'];
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const emptyTable = sha256('[]');
 
-async function runTool(db, tool, args, input) {
+export async function runTool(db, tool, args, input) {
   const container = process.env.P08_BACKUP_CONTAINER;
   const {
     rows: [row],

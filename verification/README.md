@@ -28,13 +28,24 @@ The shipped example still permits an old approval after reissue. Its
 | [P08-13](p08/durability.md)      | A second PostgreSQL server recovered every effect acknowledged after its archive commit.              | `npm run verify:p08-13` |
 | [P08-14](p08/visibility.md)      | With eight concurrent workers, every row served from the confirmed view survived source loss.         | `npm run verify:p08-14` |
 | [P08-15](p08/revision.md)        | Member versions and deletion markers preserved the last confirmed view across recovery and replay.    | `npm run verify:p08-15` |
+| [P08-16](p08/generation.md)      | Generation-bound grants and messages isolated four lifetimes of a reused member ID across restore.    | `npm run verify:p08-16` |
 
-The proof covers the abstract approval protocol. The implementation tests
-exercise specific schedules. Remaining goals include a general proof of the
-implementation's correspondence to the model, safe key reuse after
-deletion, archive failover and effects in external systems.
-Adopting the candidate in a host also requires a policy for
-existing approvals without issuance IDs.
+P08 through P08-6 cover authorization, execution and retries. P08-7 through
+P08-12 follow delivery, retention and recovery. P08-13 through P08-16 test
+durable acknowledgements, public reads, revisions and key reuse. The AnTT
+proof covers the abstract approval protocol. The implementation tests
+exercise selected schedules.
+
+Remaining research and adoption questions include the following.
+
+- Can a failover reject an archive that predates the last confirmed generation
+  and prevent a former writer from publishing after the switch?
+- Can a restarted producer recover its own grant and approval history, and
+  can the receiver repair gaps automatically without reopening a retired key?
+- How should a host migrate approvals and messages without issuance or
+  generation IDs? The shipped example still has the TODO above.
+- A general proof of implementation correspondence and guarantees for
+  nontransactional external effects remain open.
 
 ## Finding
 
@@ -89,8 +100,8 @@ run the model and start the PostgreSQL comparison. The [runner](../scripts/test-
 uses a disposable PostgreSQL 16 Docker container by default. If you set
 `ACTIONS_TEST_DATABASE_URL`, use a disposable local database with a database
 name, no URL parameters and an administrative test account. The fixture creates
-and drops schemas and roles. P08-11 through P08-15 always start their own
-containers. P08-13 through P08-15 use a second PostgreSQL server for the
+and drops schemas and roles. P08-11 through P08-16 always start their own
+containers. P08-13 through P08-16 use a second PostgreSQL server for the
 archive and restart it after removing the source.
 
 On `v0.1.0` with Node.js 24.23.0 and PostgreSQL 16, both model tests and

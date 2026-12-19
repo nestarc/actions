@@ -1,8 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-// One lifetime for each (tenant, member). A null role is the terminal
-// revision. Keeping the row preserves the lock and the version after deletion.
-export async function installState(pool) {
+export async function installTables(pool) {
   await pool.query(`
     CREATE TABLE member_state (
       tenant_id text NOT NULL, member_id text NOT NULL, version integer NOT NULL CHECK (version > 0),
@@ -17,7 +15,14 @@ export async function installState(pool) {
     CREATE VIEW visible_history WITH (security_barrier=true) AS
       SELECT *, 'CONFIRMED'::text AS state FROM publication
       WHERE tenant_id='tenant-a' AND role IS NOT NULL;
+  `);
+}
 
+// One lifetime for each (tenant, member). A null role is the terminal
+// revision. Keeping the row preserves the lock and the version after deletion.
+export async function installState(pool) {
+  await installTables(pool);
+  await pool.query(`
     CREATE FUNCTION apply_revision(body jsonb) RETURNS text LANGUAGE plpgsql AS $$
     DECLARE incoming member_state; prior member_state;
     BEGIN
@@ -83,9 +88,21 @@ export async function current(db, published = false) {
   return (await db.query('SELECT * FROM ' + table + ' ORDER BY tenant_id, member_id')).rows;
 }
 
+async function updatePublication(db, confirmed) {
+  await db.query(
+    `
+      INSERT INTO publication AS p
+        SELECT * FROM jsonb_populate_recordset(NULL::publication,$1)
+      ON CONFLICT (tenant_id,member_id) DO UPDATE
+        SET version=excluded.version, action_id=excluded.action_id, role=excluded.role
+        WHERE p.role IS NOT NULL AND p.version < excluded.version`,
+    [JSON.stringify(confirmed)],
+  );
+}
+
 // Only a validated decision from B enters this function. Check the position
 // while holding the publication lock, including when resuming a delayed reader.
-export async function project(db, { decision, confirmed }) {
+export async function project(db, { decision, confirmed }, write = updatePublication) {
   const {
     rows: [prior],
   } = await db.query('SELECT * FROM published_head FOR UPDATE');
@@ -93,15 +110,7 @@ export async function project(db, { decision, confirmed }) {
   if (prior.position === decision.end && prior.digest !== decision.digest)
     throw new Error('Conflicting publication');
   if (prior.position < decision.end) {
-    await db.query(
-      `
-      INSERT INTO publication AS p
-        SELECT * FROM jsonb_populate_recordset(NULL::publication,$1)
-      ON CONFLICT (tenant_id,member_id) DO UPDATE
-        SET version=excluded.version, action_id=excluded.action_id, role=excluded.role
-        WHERE p.role IS NOT NULL AND p.version < excluded.version`,
-      [JSON.stringify(confirmed)],
-    );
+    await write(db, confirmed);
     await db.query('UPDATE published_head SET position=$1,digest=$2', [
       decision.end,
       decision.digest,

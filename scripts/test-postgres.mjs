@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
 const twoServerTest = [
+  ['--p08-16', 'generation', 'generation-restore'],
   ['--p08-15', 'revision', 'revision-restore'],
   ['--p08-14', 'visibility', 'visibility-restore'],
   ['--p08-13', 'durability', 'durable-restore'],

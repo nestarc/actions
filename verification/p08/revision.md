@@ -153,3 +153,6 @@ Outbox 0.5.0, Inbox 0.2.0 and Prisma 7.10.1.
   gap. Automatic gap repair, producer recovery and restoring Inbox receipts
   are outside the experiment. The shipped Actions runtime and schema are
   unchanged.
+
+[P08-16](generation.md) tests reuse after a confirmed deletion by assigning
+a fresh generation ID, resetting the version and issuing a new grant.

@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const route = { consumer: 'member-state.v1', eventType: 'member.state.changed', schemaVersion: 1 };
 
 // Fresh transport IDs force retries through the business version check.
-export async function deliver(source, message, { before, after } = {}) {
+export async function deliver(source, message, { before, after, baseline = false } = {}) {
   let session, result, handlerError;
   async function handle(payload, ctx) {
     try {
@@ -22,6 +22,9 @@ export async function deliver(source, message, { before, after } = {}) {
           version: payload.version,
           action_id: payload.actionId,
           role: payload.role,
+          generation_id: payload.generationId,
+          previous_generation_id: payload.previousGenerationId,
+          grant_id: payload.grantId,
         }),
       );
       result = row.result;
@@ -61,7 +64,11 @@ export async function deliver(source, message, { before, after } = {}) {
   assert.deepEqual(completion.rows, [{ xid: session.xid }]);
   // The initial versions are in the base snapshot. Later revisions must be
   // journaled by the very transaction that completed this delivery.
-  if (result === 'applied' && message.payload.version > 1) {
+  if (
+    result === 'applied' &&
+    !baseline &&
+    (message.payload.version > 1 || message.payload.previousGenerationId)
+  ) {
     const change = await source.pool.query(
       "SELECT xmin::text AS xid FROM changes WHERE event->>'action_id'=$1",
       [message.payload.actionId],
