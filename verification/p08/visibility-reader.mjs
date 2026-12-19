@@ -7,7 +7,9 @@ import { testDatabaseUrl } from '../../test/postgres/fixture.cjs';
 
 // A separate login issues the public queries without an application-side
 // state filter. Raw relations must also be inaccessible by direct SQL.
-export async function withReader(pool, work) {
+export async function withReader(pool, work, { members = false } = {}) {
+  const collection = members ? '/members' : '/history';
+  const keyColumn = members ? 'member_id' : 'action_id';
   const login = 'p08_reader_' + randomBytes(10).toString('hex');
   const password = randomBytes(24).toString('hex');
   const {
@@ -24,15 +26,15 @@ export async function withReader(pool, work) {
     try {
       const path = req.url;
       let body;
-      if (path === '/history') {
-        body = (await client.query('SELECT * FROM visible_history ORDER BY action_id')).rows;
+      if (path === collection) {
+        body = (await client.query('SELECT * FROM visible_history ORDER BY ' + keyColumn)).rows;
       } else if (path === '/count') {
         body = (await client.query('SELECT count(*)::int AS n FROM visible_history')).rows[0].n;
       } else {
-        const key = path.slice('/history/'.length);
+        const key = path.slice(collection.length + 1);
         body =
-          (await client.query('SELECT * FROM visible_history WHERE action_id=$1', [key])).rows[0] ??
-          null;
+          (await client.query(`SELECT * FROM visible_history WHERE ${keyColumn}=$1`, [key]))
+            .rows[0] ?? null;
       }
       res
         .writeHead(body === null ? 404 : 200, { 'Content-Type': 'application/json' })
@@ -44,13 +46,17 @@ export async function withReader(pool, work) {
   try {
     await client.connect();
     assert.equal((await client.query('SELECT current_user')).rows[0].current_user, login);
-    for (const table of ['member_history', 'effect_receipts', 'nestarc_inbox', 'publication']) {
+    const privateTables = members
+      ? ['member_state', 'published_head', 'stream_head']
+      : ['member_history', 'effect_receipts'];
+    for (const table of [...privateTables, 'nestarc_inbox', 'publication']) {
       await assert.rejects(client.query('SELECT * FROM ' + table), { code: '42501' });
     }
     if ((await pool.query("SELECT to_regclass('public.changes') AS name")).rows[0].name) {
       await assert.rejects(client.query('SELECT * FROM changes'), { code: '42501' });
     }
-    await assert.rejects(client.query("UPDATE publication SET state='CONFIRMED' WHERE false"), {
+    const write = members ? "role='admin'" : "state='CONFIRMED'";
+    await assert.rejects(client.query(`UPDATE publication SET ${write} WHERE false`), {
       code: '42501',
     });
     await assert.rejects(client.query("UPDATE visible_history SET role='admin' WHERE false"), {

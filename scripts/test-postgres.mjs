@@ -7,14 +7,16 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
-const visibilityTest = process.argv.includes('--p08-14');
-const durabilityTest = visibilityTest || process.argv.includes('--p08-13');
+const twoServerTest = [
+  ['--p08-15', 'revision', 'revision-restore'],
+  ['--p08-14', 'visibility', 'visibility-restore'],
+  ['--p08-13', 'durability', 'durable-restore'],
+].find(([flag]) => process.argv.includes(flag));
 const catchUpTest = process.argv.includes('--p08-12');
 const restoreTest = catchUpTest || process.argv.includes('--p08-11');
 
 function testFiles() {
-  if (visibilityTest) return ['verification/p08/visibility.test.mjs'];
-  if (durabilityTest) return ['verification/p08/durability.test.mjs'];
+  if (twoServerTest) return [`verification/p08/${twoServerTest[1]}.test.mjs`];
   if (catchUpTest) return ['verification/p08/catchup.test.mjs'];
   if (restoreTest) return ['verification/p08/restore.test.mjs'];
   if (process.argv.includes('--p08-10')) return ['verification/p08/effect-receipts.test.mjs'];
@@ -50,7 +52,7 @@ async function startPostgres() {
     [
       'run',
       // The two-server tests restart the archive. Keep its data volume until cleanup.
-      ...(durabilityTest ? [] : ['--rm']),
+      ...(twoServerTest ? [] : ['--rm']),
       '--detach',
       '--publish',
       '127.0.0.1::5432',
@@ -133,7 +135,7 @@ async function testDurability() {
   const archive = await startPostgres();
   const a = source.container.slice(0, 12);
   const b = archive.container.slice(0, 12);
-  const stage = visibilityTest ? 'P08-14' : 'P08-13';
+  const stage = twoServerTest[0].slice(2).toUpperCase();
   console.log(`${stage} started disposable PostgreSQL 16 servers A=${a} and B=${b}.`);
   const status = await runTests(tests, {
     ...env,
@@ -150,7 +152,7 @@ async function testDurability() {
   docker(['start', archive.container]);
   const url = await waitForPostgres(archive.container, archive.password);
   console.log(`Archive B=${b} accepted connections after restart. Starting a new test process.`);
-  const recovery = visibilityTest ? 'visibility-restore' : 'durable-restore';
+  const recovery = twoServerTest[2];
   return runTests([`verification/p08/${recovery}.test.mjs`], {
     ...env,
     ACTIONS_TEST_DATABASE_URL: url,
@@ -158,7 +160,7 @@ async function testDurability() {
   });
 }
 
-if (durabilityTest) {
+if (twoServerTest) {
   process.exitCode = await testDurability();
 } else {
   // Never fall back to the application's DATABASE_URL.

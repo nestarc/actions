@@ -155,3 +155,6 @@ read endpoints. They do not establish guarantees for caches, direct owner
 access, unrelated APIs, mutable histories, deletion, multi-tenant isolation,
 a rolled-back archive or loss of both volumes. The shipped Actions runtime
 and schema are unchanged.
+
+[P08-15](revision.md) tests changes to the same member across multiple
+revisions, including confirmed deletions and delayed updates after recovery.

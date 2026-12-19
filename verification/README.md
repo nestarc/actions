@@ -27,12 +27,13 @@ The shipped example still permits an old approval after reissue. Its
 | [P08-12](p08/catchup.md)         | An independent journal recovered 100 post-backup effects and preserved 21 deletions across retries.   | `npm run verify:p08-12` |
 | [P08-13](p08/durability.md)      | A second PostgreSQL server recovered every effect acknowledged after its archive commit.              | `npm run verify:p08-13` |
 | [P08-14](p08/visibility.md)      | With eight concurrent workers, every row served from the confirmed view survived source loss.         | `npm run verify:p08-14` |
+| [P08-15](p08/revision.md)        | Member versions and deletion markers preserved the last confirmed view across recovery and replay.    | `npm run verify:p08-15` |
 
 The proof covers the abstract approval protocol. The implementation tests
 exercise specific schedules. Remaining goals include a general proof of the
-implementation's correspondence to the model, concurrent updates and
-deletions of published values, archive failover and effects in external
-systems. Adopting the candidate in a host also requires a policy for
+implementation's correspondence to the model, safe key reuse after
+deletion, archive failover and effects in external systems.
+Adopting the candidate in a host also requires a policy for
 existing approvals without issuance IDs.
 
 ## Finding
@@ -88,10 +89,9 @@ run the model and start the PostgreSQL comparison. The [runner](../scripts/test-
 uses a disposable PostgreSQL 16 Docker container by default. If you set
 `ACTIONS_TEST_DATABASE_URL`, use a disposable local database with a database
 name, no URL parameters and an administrative test account. The fixture creates
-and drops schemas and roles. P08-11 through P08-14 always start their own
-containers so the backup tools and PostgreSQL server run together. P08-13
-and P08-14 use a second PostgreSQL server for the archive and restart it after
-removing the source.
+and drops schemas and roles. P08-11 through P08-15 always start their own
+containers. P08-13 through P08-15 use a second PostgreSQL server for the
+archive and restart it after removing the source.
 
 On `v0.1.0` with Node.js 24.23.0 and PostgreSQL 16, both model tests and
 46 of 47 database tests passed. The default run marks the one observed
