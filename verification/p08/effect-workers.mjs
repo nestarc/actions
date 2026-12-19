@@ -4,8 +4,22 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { envelope, route, sender } from './delivery.mjs';
 import { checkSingle, effectReceiver, effects, effectWriter, historyEffect } from './effects.mjs';
 
+const historyPolicy = {
+  create: effectReceiver,
+  write: effectWriter(historyEffect),
+  keyTable: 'member_history',
+  nextTable: 'member_totals',
+  async checkPending(pool) {
+    assert.deepEqual(await effects(pool), { history: [], totals: [] });
+  },
+  async checkWinner(inbox, message, id) {
+    const state = await checkSingle(inbox, message, id);
+    return state.history[0].writer;
+  },
+};
+
 // Require every follower to be waiting on the inserting transaction at the same time.
-async function observe(pool, workers) {
+async function observe(pool, workers, policy) {
   const [first, ...others] = workers;
   const deadline = performance.now() + 8000;
   do {
@@ -19,12 +33,12 @@ async function observe(pool, workers) {
           AND waiter.locktype='transactionid' AND waiter.mode='ShareLock'
           AND NOT waiter.granted AND $1=ANY(pg_blocking_pids(waiter.pid))
           AND EXISTS (SELECT 1 FROM pg_locks held WHERE held.pid=waiter.pid
-            AND held.granted AND held.relation='member_history'::regclass
+            AND held.granted AND held.relation=$3::regclass
             AND held.mode='RowExclusiveLock')
           AND NOT EXISTS (SELECT 1 FROM pg_locks held WHERE held.pid=waiter.pid
-            AND held.relation='member_totals'::regclass)
+            AND held.relation=$4::regclass)
           AND waiter.pid=ANY($2::int[])`,
-        [first.pid, others.map((w) => w.pid)],
+        [first.pid, others.map((w) => w.pid), policy.keyTable, policy.nextTable],
       );
       if (rows.length === others.length) {
         assert.equal(new Set(workers.map((w) => w.pid)).size, workers.length);
@@ -37,7 +51,7 @@ async function observe(pool, workers) {
           new Set(workers.map((w) => w.id)),
         );
         assert.equal(new Set(processing.rows.map((r) => r.worker_id)).size, workers.length);
-        assert.deepEqual(await effects(pool), { history: [], totals: [] });
+        await policy.checkPending(pool);
         return;
       }
     }
@@ -46,9 +60,9 @@ async function observe(pool, workers) {
   assert.fail('Did not observe simultaneous unique-key contention: ' + JSON.stringify(workers));
 }
 
-export async function race(t, count, rollback) {
+export async function race(t, count, rollback, policy = historyPolicy) {
   const outbox = await sender(t);
-  const inbox = await effectReceiver(t);
+  const inbox = await policy.create(t);
   // Admit distinct transport identities before dispatch. Each worker can claim exactly one.
   const ids = new Map();
   await inbox.withInbox({ consumers: [route.consumer] }, async (ingress) => {
@@ -69,14 +83,13 @@ export async function race(t, count, rollback) {
   assert.equal(ids.size, count);
   const staged = Promise.withResolvers();
   const release = Promise.withResolvers();
-  const write = effectWriter(historyEffect);
   const workers = Array.from({ length: count }, () => ({}));
   function start(worker, index) {
     async function handle(payload, ctx) {
       const [session] = await ctx.tx.$queryRawUnsafe('SELECT pg_backend_pid() AS pid');
       worker.pid = session.pid;
       worker.id = ctx.inboxId;
-      worker.inserted = await write(payload, ctx);
+      worker.inserted = await policy.write(payload, ctx);
       if (index === 0) {
         staged.resolve();
         await release.promise;
@@ -108,7 +121,7 @@ export async function race(t, count, rollback) {
   const settled = Promise.allSettled(workers.map(start));
   let results;
   try {
-    await observe(inbox.pool, workers);
+    await observe(inbox.pool, workers, policy);
   } finally {
     staged.resolve();
     release.resolve();
@@ -125,7 +138,8 @@ export async function race(t, count, rollback) {
   assert.equal(winners.length, 1);
   const [winner] = winners;
   assert.equal(winner === first, !rollback);
-  const state = await checkSingle(inbox, ids.get(winner.id), winner.id);
+  const check = () => policy.checkWinner(inbox, ids.get(winner.id), winner.id, count);
+  const writer = await check();
 
   if (rollback) {
     const retry = await inbox.receive(ids.get(first.id), false);
@@ -141,11 +155,11 @@ export async function race(t, count, rollback) {
     assert.equal(row.status, 'COMPLETED');
     assert.equal(row.attempt_count, rollback && row.id === first.id ? 2 : 1);
   }
-  assert.deepEqual(await effects(inbox.pool), state);
+  assert.equal(await check(), writer);
   await outbox.replay();
   await outbox.check('SENT', 0);
   t.diagnostic(
     `workers=${count}, blocked=${count - 1}, rollback=${rollback}, first PID=${first.pid}, ` +
-      `winner PID=${winner.pid}, writer XID=${state.history[0].writer}, applied=1`,
+      `winner PID=${winner.pid}, writer XID=${writer}, applied=1`,
   );
 }

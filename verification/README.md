@@ -5,26 +5,30 @@ to approve that change must remain valid until execution. Once withdrawn, that
 approval can never authorize a new commit, even if the same person regains the
 same permission. A fresh proposal and approval can still succeed.
 
-For concurrent withdrawal and execution with the issuance ID policy, see
-[P08-2 · PostgreSQL lock ordering](p08/concurrency.md). Run it separately with
-`npm run verify:p08-2`. [P08-3 · Approval continuity in AnTT](p08/antt/README.md)
-defines the rule and checks it over arbitrary finite histories with
-`npm run verify:p08-3`. [P08-4 · Comparing generated paths with Actions](p08/refinement.md)
-uses AnTT to generate 232 paths and replays them against PostgreSQL with
-`npm run verify:p08-4`. [P08-5 · Concurrent workers](p08/workers.md) runs
-2, 8 and 20 workers on one approval during withdrawal and reissue with
-`npm run verify:p08-5`. [P08-6 · Worker loss and commit recovery](p08/recovery.md)
-uses new worker processes to retry the original action after a crash or lost
-commit acknowledgement with `npm run verify:p08-6`.
-[P08-7 · Lost delivery responses](p08/delivery.md) connects Actions, Outbox
-and Inbox across two PostgreSQL databases. Run `npm run verify:p08-7` to drop
-HTTP responses after the receiver commits and check actual redeliveries.
-[P08-8 · Inbox retention and delayed redelivery](p08/retention.md) compares
-payload cleanup with removal of the whole receipt, including a message
-redelivered after the sender reached `SENT`. Run `npm run verify:p08-8`.
-[P08-9 · Business effects across message IDs](p08/effects.md) uses a
-tenant, action and effect type to protect a receiver update when the Inbox
-receipt disappears or the transport changes IDs. Run `npm run verify:p08-9`.
+## Progress and remaining goals
+
+The issuance ID candidate and the receiver policies are research fixtures.
+The shipped example still permits an old approval after reissue. Its
+[comparison](#finding) records one known TODO.
+
+| Stage                            | What the experiment established                                                                       | Reproduce               |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------- |
+| [P08](#finding)                  | A new issuance ID distinguishes a regrant from continued authority.                                   | `npm run verify:p08`    |
+| [P08-2](p08/concurrency.md)      | Permission row locks order execution and withdrawal in PostgreSQL.                                    | `npm run verify:p08-2`  |
+| [P08-3](p08/antt/README.md)      | AnTT checks approval continuity in the abstract model over arbitrary finite histories.                | `npm run verify:p08-3`  |
+| [P08-4](p08/refinement.md)       | Actions and PostgreSQL matched 232 generated paths and 1,333 observations.                            | `npm run verify:p08-4`  |
+| [P08-5](p08/workers.md)          | Up to 20 workers on one approval committed at most one role change.                                   | `npm run verify:p08-5`  |
+| [P08-6](p08/recovery.md)         | Retrying one action ID recovered after worker loss or a lost commit response.                         | `npm run verify:p08-6`  |
+| [P08-7](p08/delivery.md)         | Inbox recognized completed messages after a lost HTTP response.                                       | `npm run verify:p08-7`  |
+| [P08-8](p08/retention.md)        | Payload cleanup preserved deduplication. Receipt deletion allowed a second write.                     | `npm run verify:p08-8`  |
+| [P08-9](p08/effects.md)          | A retained business key covered new message IDs and deleted Inbox receipts.                           | `npm run verify:p08-9`  |
+| [P08-10](p08/effect-receipts.md) | A separate key and fingerprint distinguished retries from conflicting content after receiver cleanup. | `npm run verify:p08-10` |
+
+The proof covers the abstract approval protocol. The implementation tests
+exercise specific schedules. Remaining goals include a general proof of the
+implementation's correspondence to the model, recovery when backups omit
+recent receipts, and effects in external systems. Adopting the candidate in
+a host also requires a policy for existing approvals without issuance IDs.
 
 ## Finding
 
@@ -108,10 +112,6 @@ legacy approvals with no saved key, in-place permission updates, and
 rollback when approval recording fails.
 
 The sequential checks assume a valid deadline, a stable target, an authorized
-caller and retained receipts. The AnTT proof covers the abstract issuance ID
-protocol. P08-4 tests the implementation on a bounded set of paths. P08-7
-checks HTTP delivery to an Inbox handler that writes through its transaction.
-P08-8 checks how long that receiver remembers a completed message.
-P08-9 checks a separate business key in the receiver transaction.
-A general refinement proof and effects outside that transaction remain open.
+caller and retained receipts. The receiver experiments use separate PostgreSQL
+databases for the sender and receiver with all receiver effects in the Inbox transaction.
 The experiments leave the shipped policy, schema and runtime unchanged.

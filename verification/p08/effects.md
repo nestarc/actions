@@ -98,8 +98,9 @@ row, leaving the counter intact. The same archived event then incremented
 the counter to **two**. The history table held one row afterward. This
 explains why counting only the remaining unique rows can miss a duplicate.
 
-Retain the business key for the entire redelivery horizon. The receiver
-assumes authenticated routing, trusted and stable action IDs, and one
+[P08-10](effect-receipts.md) separates the key and content fingerprint from
+the deletable business history. Retain the key for the entire redelivery horizon.
+The receiver assumes authenticated routing, trusted and stable action IDs, and one
 intended effect of each type per tenant and action. Multiple intended
 effects of the same type would need an additional stable discriminator.
 A first delivery with incorrect data can still win. All tested effects

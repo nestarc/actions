@@ -133,7 +133,7 @@ export async function sender(t) {
   return { message, poll, check, replay: () => replay(receipt, issuance), reissuePermission };
 }
 
-function appendHistory(payload, ctx) {
+export function appendHistory(payload, ctx) {
   return ctx.tx.$executeRawUnsafe(
     'INSERT INTO member_history VALUES ($1,$2,$3,$4,$5,$6::uuid)',
     ctx.scope.id,
