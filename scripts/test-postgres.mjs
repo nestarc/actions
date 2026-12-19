@@ -5,10 +5,16 @@ import { readdirSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
-const tests = readdirSync('test/postgres')
-  .filter((name) => name.endsWith('.test.cjs'))
-  .sort()
-  .map((name) => `test/postgres/${name}`);
+function testFiles() {
+  if (process.argv.includes('--p08-2')) return ['verification/p08/concurrency.test.mjs'];
+  if (process.argv.includes('--p08')) return ['verification/p08/postgres.test.mjs'];
+  return readdirSync('test/postgres')
+    .filter((name) => name.endsWith('.test.cjs'))
+    .sort()
+    .map((name) => `test/postgres/${name}`);
+}
+
+const tests = testFiles();
 if (!tests.length) throw new Error('No PostgreSQL tests found');
 
 // Never fall back to the application's DATABASE_URL.

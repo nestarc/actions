@@ -1,0 +1,242 @@
+-- One approved action, fixed tenant, reviewer and permission. Compare every
+-- live issuance with the immutable ID saved at approval. No imports or axioms.
+data Loss : Type 0 where
+  absent replaced : Loss
+
+data Grant : Type 0 where
+  original : Grant
+  lost : Loss → Grant
+
+-- Keep even the unsafe states (held (lost x)) in the type. Their
+-- unreachability must follow from the protocol.
+data State : Type 0 where
+  ready held done : Grant → State
+
+data View : Type 0 where
+  current oldRow : View
+
+data Event : Type 0 where
+  lookup : View → Event
+  finish abort : Event
+  change : Loss → Event
+  pause : Event
+
+data Reply : Type 0 where
+  acquired committed rolledBack replay forbidden stale waiting changed idle : Reply
+
+-- A lookup already waiting on a deleted row can miss its replacement.
+abbrev refusal : Loss → View → Reply
+refusal absent v = forbidden
+refusal replaced oldRow = forbidden
+refusal replaced current = stale
+
+-- A conflicting change waits until the shared lock is released.
+-- Model its eventual commit by resubmitting the change after release.
+-- Finish deliberately tests only lock ownership, never the issuance again.
+abbrev step : State → Event → State × Reply
+step (ready original) (lookup v) = (held original, acquired)
+step (ready (lost x)) (lookup v) = (ready (lost x), refusal x v)
+step (ready g) (change x) = (ready (lost x), changed)
+step (ready g) e = (ready g, idle)
+step (held g) finish = (done g, committed)
+step (held g) abort = (ready g, rolledBack)
+step (held g) e = (held g, waiting)
+step (done g) (change x) = (done (lost x), changed)
+step (done g) (lookup v) = (done g, replay)
+step (done g) e = (done g, idle)
+
+infixr 5 ◌∷◌
+data Seq (A : Type 0) : Type 0 where
+  [] : Seq A
+  ◌∷◌ : A → Seq A → Seq A
+
+abbrev Trace : Type 0
+Trace = Seq Event
+
+abbrev run : State → Trace → State
+run s [] = s
+run s (e ∷ es) = run (step s e).0 es
+
+abbrev initial : State
+initial = ready original
+
+-- Safety invariant and one-step preservation.
+abbrev Safe : State → Type 0
+Safe (held (lost x)) = ⊥
+Safe s = Unit {0}
+
+preserve : (s : State) (e : Event) → Safe s → Safe (step s e).0
+preserve (ready original) (lookup v) h = tt
+preserve (ready (lost x)) (lookup v) h = tt
+preserve (ready g) (change x) h = tt
+preserve (ready g) e h = tt
+preserve (held g) finish h = tt
+preserve (held g) abort h = tt
+preserve (held g) e h = h
+preserve (done g) (change x) h = tt
+preserve (done g) (lookup v) h = tt
+preserve (done g) e h = tt
+
+safe_run : (s : State) (es : Trace) → Safe s → Safe (run s es)
+safe_run s [] h = h
+safe_run s (e ∷ es) h = safe_run (step s e).0 es (preserve s e h)
+
+reachable_safe : (prefix : Trace) → Safe (run initial prefix)
+reachable_safe prefix = safe_run initial prefix tt
+
+abbrev Writes : Reply → Type 0
+Writes committed = Unit {0}
+Writes r = ⊥
+
+refusal_silent : (x : Loss) (v : View) → ¬ Writes (refusal x v)
+refusal_silent absent v w = w
+refusal_silent replaced oldRow w = w
+refusal_silent replaced current w = w
+
+-- This is a local fact about the transition that emits the write.
+commit_guard : (s : State) (e : Event)
+    → Safe s
+    → Writes (step s e).1
+    → (Id State s (held original)) × (Id State (step s e).0 (done original))
+commit_guard (ready original) (lookup v) h w = absurd w
+commit_guard (ready (lost x)) (lookup v) h w = absurd (refusal_silent x v w)
+commit_guard (ready g) (change x) h w = absurd w
+commit_guard (ready g) e h w = absurd w
+commit_guard (held original) finish h w = (refl, refl)
+commit_guard (held (lost x)) finish h w = absurd h
+commit_guard (held g) e h w = absurd w
+commit_guard (done g) (change x) h w = absurd w
+commit_guard (done g) (lookup v) h w = absurd w
+commit_guard (done g) e h w = absurd w
+
+authorized_commit : (prefix : Trace) (e : Event)
+    → Writes (step (run initial prefix) e).1
+    → (Id State (run initial prefix) (held original))
+      × (Id State (step (run initial prefix) e).0 (done original))
+authorized_commit prefix e = commit_guard (run initial prefix) e (reachable_safe prefix)
+
+-- No further commit is possible once the approval has lost its original
+-- issuance, or the worker has already produced a receipt.
+abbrev Barred : State → Type 0
+Barred (ready (lost x)) = Unit {0}
+Barred (done g) = Unit {0}
+Barred s = ⊥
+
+barred_step : (s : State) (e : Event) → Barred s → (¬ Writes (step s e).1) × Barred (step s e).0
+barred_step (ready original) e b = absurd b
+barred_step (ready (lost x)) (lookup v) b = (refusal_silent x v, tt)
+barred_step (ready (lost x)) (change y) b = (λ w. w, tt)
+barred_step (ready (lost x)) e b = (λ w. w, tt)
+barred_step (held g) e b = absurd b
+barred_step (done g) (lookup v) b = (λ w. w, tt)
+barred_step (done g) (change x) b = (λ w. w, tt)
+barred_step (done g) e b = (λ w. w, tt)
+
+abbrev Quiet : State → Trace → Type 0
+Quiet s [] = Unit {0}
+Quiet s (e ∷ es) = (¬ Writes (step s e).1) × Quiet (step s e).0 es
+
+quiet_suffix : (s : State) (es : Trace) → Barred s → Quiet s es
+quiet_suffix s [] b = tt
+quiet_suffix s (e ∷ es) b =
+    ((barred_step s e b).0, quiet_suffix (step s e).0 es (barred_step s e b).1)
+
+-- A request that waits has not yet invalidated the underlying grant.
+lock_exclusion :
+    (g : Grant) (x : Loss) → Id (State × Reply) (step (held g) (change x)) (held g, waiting)
+lock_exclusion g x = refl
+
+abort_releases : (g : Grant) → Id (State × Reply) (step (held g) abort) (ready g, rolledBack)
+abort_releases g = refl
+
+abbrev Applied : Reply → Type 0
+Applied changed = Unit {0}
+Applied r = ⊥
+
+change_barrier :
+    (s : State) (x : Loss) → Applied (step s (change x)).1 → Barred (step s (change x)).0
+change_barrier (ready original) x h = tt
+change_barrier (ready (lost y)) x h = tt
+change_barrier (held g) x h = absurd h
+change_barrier (done g) x h = tt
+
+-- Both universal statements quantify over arbitrary finite prefixes and
+-- suffixes. The latter can include any number of retries and regrants.
+no_revival : (prefix : Trace) (x : Loss) (suffix : Trace)
+    → Applied (step (run initial prefix) (change x)).1
+    → Quiet (step (run initial prefix) (change x)).0 suffix
+no_revival prefix x suffix h =
+    quiet_suffix (step (run initial prefix) (change x)).0 suffix
+      (change_barrier (run initial prefix) x h)
+
+no_second_commit : (prefix : Trace) (e : Event) (suffix : Trace)
+    → Writes (step (run initial prefix) e).1
+    → Quiet (step (run initial prefix) e).0 suffix
+no_second_commit prefix e suffix w = quiet_suffix (step (run initial prefix) e).0 suffix (
+    tr State (step (run initial prefix) e).0 Barred (done original) (authorized_commit prefix e w).1
+      tt)
+
+replay_forever :
+    (g : Grant) (es : Trace) (v : View) → Id Reply (step (run (done g) es) (lookup v)).1 replay
+replay_forever g [] v = refl
+replay_forever g (change x ∷ es) v = replay_forever (lost x) es v
+replay_forever g (lookup u ∷ es) v = replay_forever g es v
+replay_forever g (e ∷ es) v = replay_forever g es v
+
+-- Non-vacuity and the six concrete P08-2 projections.
+normal_write : Writes (step (run initial [ lookup current ]) finish).1
+normal_write = tt
+
+applied_change : (x : Loss) → Applied (step initial (change x)).1
+applied_change x = tt
+
+abbrev replies : State → Trace → Seq Reply
+replies s [] = []
+replies s (e ∷ es) = (step s e).1 ∷ replies (step s e).0 es
+
+normal_commit : Id (Seq Reply) (replies initial [ lookup current, finish ]) [ acquired, committed ]
+normal_commit = refl
+
+withdraw_first :
+    Id
+      (Seq Reply)
+      (replies initial [ change absent, lookup oldRow, change replaced, lookup current ])
+      [ changed, forbidden, changed, stale ]
+withdraw_first = refl
+
+replace_while_waiting :
+    Id
+      (Seq Reply)
+      (replies initial [ change replaced, lookup oldRow, lookup current ])
+      [ changed, forbidden, stale ]
+replace_while_waiting = refl
+
+withdraw_rolls_back :
+    Id
+      (Seq Reply)
+      (replies initial [ pause, lookup current, finish, lookup current ])
+      [ idle, acquired, committed, replay ]
+withdraw_rolls_back = refl
+
+replace_before_lookup :
+    Id
+      (Seq Reply)
+      (replies initial [ pause, change replaced, lookup current ])
+      [ idle, changed, stale ]
+replace_before_lookup = refl
+
+worker_first :
+    Id
+      (Seq Reply)
+      (replies initial [ lookup current, change absent, finish, change absent, lookup current,
+        change replaced, lookup current ])
+      [ acquired, waiting, committed, changed, replay, changed, replay ]
+worker_first = refl
+
+worker_rolls_back :
+    Id
+      (Seq Reply)
+      (replies initial [ lookup current, change absent, abort, change absent, lookup current,
+        change replaced, lookup current ])
+      [ acquired, waiting, rolledBack, changed, forbidden, changed, stale ]
+worker_rolls_back = refl
