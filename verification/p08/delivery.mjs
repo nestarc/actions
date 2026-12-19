@@ -10,11 +10,16 @@ const require = installDeliveryDependencies();
 require('reflect-metadata');
 const { NestFactory } = require('@nestjs/core');
 const { OutboxModule, OutboxPoller } = require('@nestarc/outbox');
-const { InboxService, InboxConflictError } = require('@nestarc/inbox');
+const { InboxService, InboxConflictError, InboxPermanentError } = require('@nestarc/inbox');
+export { InboxPermanentError };
 const { PrismaPg } = require('@prisma/adapter-pg');
 const { PrismaClient } = require('./dist/generated/prisma/client.js');
 const sql = (path) => readFileSync(require.resolve(path), 'utf8');
-const route = { consumer: 'member-history.v1', eventType: 'member.role.changed', schemaVersion: 1 };
+export const route = {
+  consumer: 'member-history.v1',
+  eventType: 'member.role.changed',
+  schemaVersion: 1,
+};
 
 function prisma(connection) {
   return new PrismaClient({ adapter: new PrismaPg(connection) });
@@ -128,7 +133,19 @@ export async function sender(t) {
   return { message, poll, check, replay: () => replay(receipt, issuance), reissuePermission };
 }
 
-export async function receiver(t) {
+function appendHistory(payload, ctx) {
+  return ctx.tx.$executeRawUnsafe(
+    'INSERT INTO member_history VALUES ($1,$2,$3,$4,$5,$6::uuid)',
+    ctx.scope.id,
+    ctx.messageId,
+    payload.actionId,
+    payload.memberId,
+    payload.role,
+    ctx.inboxId,
+  );
+}
+
+export async function receiver(t, write = appendHistory) {
   // Inbox scans public. Give it a database containing only this case.
   const url = new URL(testDatabaseUrl());
   const admin = new Client({ connectionString: url.href });
@@ -151,7 +168,7 @@ export async function receiver(t) {
   pool = new Pool(connection);
   assert.equal((await pool.query('SELECT current_database() AS db')).rows[0].db, name);
   await pool.query(sql('@nestarc/inbox/sql/create-inbox-table.sql'));
-  // No uniqueness check, upsert or foreign key. History must survive receipt deletion.
+  // The baseline has no uniqueness check or foreign key to an Inbox receipt.
   await pool.query(`CREATE TABLE member_history (
     tenant_id text, message_id text, action_id text, member_id text, role text, inbox_id uuid NOT NULL
   )`);
@@ -199,15 +216,7 @@ export async function receiver(t) {
           {
             ...route,
             async handle(payload, ctx) {
-              writes += await ctx.tx.$executeRawUnsafe(
-                'INSERT INTO member_history VALUES ($1,$2,$3,$4,$5,$6::uuid)',
-                ctx.scope.id,
-                ctx.messageId,
-                payload.actionId,
-                payload.memberId,
-                payload.role,
-                ctx.inboxId,
-              );
+              writes += await write(payload, ctx);
               if (rollback) throw new Error('Injected failure after history insert');
             },
           },
@@ -228,5 +237,5 @@ export async function receiver(t) {
       },
     );
   }
-  return { receive, snapshot, purge, pool };
+  return { receive, snapshot, purge, pool, withInbox };
 }

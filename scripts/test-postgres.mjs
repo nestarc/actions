@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
 function testFiles() {
+  if (process.argv.includes('--p08-9')) return ['verification/p08/effects.test.mjs'];
   if (process.argv.includes('--p08-8')) return ['verification/p08/retention.test.mjs'];
   if (process.argv.includes('--p08-7')) return ['verification/p08/delivery.test.mjs'];
   if (process.argv.includes('--p08-6')) return ['verification/p08/recovery.test.mjs'];

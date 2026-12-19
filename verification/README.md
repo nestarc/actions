@@ -22,6 +22,9 @@ HTTP responses after the receiver commits and check actual redeliveries.
 [P08-8 · Inbox retention and delayed redelivery](p08/retention.md) compares
 payload cleanup with removal of the whole receipt, including a message
 redelivered after the sender reached `SENT`. Run `npm run verify:p08-8`.
+[P08-9 · Business effects across message IDs](p08/effects.md) uses a
+tenant, action and effect type to protect a receiver update when the Inbox
+receipt disappears or the transport changes IDs. Run `npm run verify:p08-9`.
 
 ## Finding
 
@@ -109,5 +112,6 @@ caller and retained receipts. The AnTT proof covers the abstract issuance ID
 protocol. P08-4 tests the implementation on a bounded set of paths. P08-7
 checks HTTP delivery to an Inbox handler that writes through its transaction.
 P08-8 checks how long that receiver remembers a completed message.
+P08-9 checks a separate business key in the receiver transaction.
 A general refinement proof and effects outside that transaction remain open.
 The experiments leave the shipped policy, schema and runtime unchanged.

@@ -86,8 +86,8 @@ at cleanup ranged from 314.071 ms to 323.163 ms.
 
 Size receipt retention for the longest possible redelivery path, including
 delayed retries and archived messages. If that delay is unbounded, no finite
-receipt window covers every resend. Consider a durable business key in the
-same transaction when physical receipt deletion is required. This experiment
+receipt window covers every resend. [P08-9](effects.md) tests a durable
+business key in the same transaction after receipt deletion. This experiment
 uses sequential cleanup and delivery. Concurrent cleanup, restoration from
 backup, intentional Inbox admin replay and external side effects remain
 outside its scope.
