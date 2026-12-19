@@ -19,6 +19,9 @@ commit acknowledgement with `npm run verify:p08-6`.
 [P08-7 · Lost delivery responses](p08/delivery.md) connects Actions, Outbox
 and Inbox across two PostgreSQL databases. Run `npm run verify:p08-7` to drop
 HTTP responses after the receiver commits and check actual redeliveries.
+[P08-8 · Inbox retention and delayed redelivery](p08/retention.md) compares
+payload cleanup with removal of the whole receipt, including a message
+redelivered after the sender reached `SENT`. Run `npm run verify:p08-8`.
 
 ## Finding
 
@@ -105,5 +108,6 @@ The sequential checks assume a valid deadline, a stable target, an authorized
 caller and retained receipts. The AnTT proof covers the abstract issuance ID
 protocol. P08-4 tests the implementation on a bounded set of paths. P08-7
 checks HTTP delivery to an Inbox handler that writes through its transaction.
+P08-8 checks how long that receiver remembers a completed message.
 A general refinement proof and effects outside that transaction remain open.
 The experiments leave the shipped policy, schema and runtime unchanged.

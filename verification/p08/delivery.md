@@ -48,7 +48,7 @@ remained 772. The publisher received HTTP 204 and Outbox stored `SENT`.
 2. A fresh Nest application and Prisma client run `OutboxPoller.poll()` for
    each attempt. The test sets the retry delay to zero and allows five
    failures. Outbox owns the claim, failure transition and retry count.
-   The [HTTP relay](delivery.test.mjs) forwards the request over loopback
+   The [HTTP relay](delivery-http.mjs) forwards the request over loopback
    and reads the complete response before dropping it or passing it on.
    Each dropped response must be a 204 at the relay and a connection reset
    with no HTTP status at the publisher. A final poll must publish nothing.
@@ -90,6 +90,9 @@ This experiment uses tenant scope, source `members`, consumer
 Keep the identity, original content and Inbox record through the entire
 redelivery window. The action ID inside the payload alone did not prevent
 the duplicate in the negative control.
+
+[P08-8](retention.md) tests delayed redelivery after payload cleanup and
+physical receipt deletion.
 
 These observations cover a receiver that acknowledges after committing its
 PostgreSQL work. The test exercises fresh service instances within one Node.js

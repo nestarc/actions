@@ -151,61 +151,82 @@ export async function receiver(t) {
   pool = new Pool(connection);
   assert.equal((await pool.query('SELECT current_database() AS db')).rows[0].db, name);
   await pool.query(sql('@nestarc/inbox/sql/create-inbox-table.sql'));
-  // Intentionally no uniqueness check or upsert in the business handler.
+  // No uniqueness check, upsert or foreign key. History must survive receipt deletion.
   await pool.query(`CREATE TABLE member_history (
-    tenant_id text, message_id text, action_id text, member_id text, role text
+    tenant_id text, message_id text, action_id text, member_id text, role text, inbox_id uuid NOT NULL
   )`);
 
   async function snapshot() {
     const { rows } = await pool.query(`
-      SELECT i.id, i.message_id, i.status, i.attempt_count, i.xmin::text AS xid,
+      SELECT i.id, COALESCE(i.message_id,h.message_id) AS message_id,
+             i.status, i.attempt_count, i.xmin::text AS xid,
              h.xmin::text AS writer, h.tenant_id, h.action_id, h.member_id, h.role
-        FROM public.nestarc_inbox i FULL JOIN member_history h USING (message_id)
-       ORDER BY i.received_at, i.id`);
+        FROM public.nestarc_inbox i FULL JOIN member_history h
+          ON h.inbox_id=i.id AND h.message_id=i.message_id
+       ORDER BY i.received_at, i.id, h.inbox_id`);
     return rows;
   }
 
-  async function receive(message, rollback) {
+  async function withInbox(options, work) {
     const client = prisma(connection);
-    let writes = 0;
     const inbox = new InboxService({
       prisma: client,
       worker: { enabled: false, retryBaseMs: 1, retryMaxMs: 1 },
-      handlers: [
-        {
-          ...route,
-          async handle(payload, ctx) {
-            writes += await ctx.tx.$executeRawUnsafe(
-              'INSERT INTO member_history VALUES ($1,$2,$3,$4,$5)',
-              ctx.scope.id,
-              ctx.messageId,
-              payload.actionId,
-              payload.memberId,
-              payload.role,
-            );
-            if (rollback) throw new Error('Injected failure after history insert');
-          },
-        },
-      ],
+      ...options,
     });
     try {
       const [scope] = await client.$queryRaw`SELECT current_database() AS db`;
       assert.equal(scope.db, name);
-      let receipt;
-      try {
-        receipt = await inbox.accept(message);
-      } catch (error) {
-        if (!(error instanceof InboxConflictError)) throw error;
-        return { conflict: error.code, writes };
-      }
-      const claims = await inbox.runOnce();
-      // Independent pg session, after the handler transaction and before any HTTP reply.
-      const rows = await snapshot();
-      return { receipt, claims, writes, rows };
+      await inbox.initialize();
+      return await work(inbox);
     } finally {
       await inbox.close();
       await client.$disconnect();
     }
   }
-  return { receive, snapshot };
+
+  function purge(tenant, before) {
+    return withInbox({ consumers: [route.consumer] }, (inbox) =>
+      inbox.admin.forTenant(tenant).purgeCompletedPayload({ before, limit: 1 }),
+    );
+  }
+
+  function receive(message, rollback) {
+    let writes = 0;
+    return withInbox(
+      {
+        handlers: [
+          {
+            ...route,
+            async handle(payload, ctx) {
+              writes += await ctx.tx.$executeRawUnsafe(
+                'INSERT INTO member_history VALUES ($1,$2,$3,$4,$5,$6::uuid)',
+                ctx.scope.id,
+                ctx.messageId,
+                payload.actionId,
+                payload.memberId,
+                payload.role,
+                ctx.inboxId,
+              );
+              if (rollback) throw new Error('Injected failure after history insert');
+            },
+          },
+        ],
+      },
+      async (inbox) => {
+        let receipt;
+        try {
+          receipt = await inbox.accept(message);
+        } catch (error) {
+          if (!(error instanceof InboxConflictError)) throw error;
+          return { conflict: error.code, writes };
+        }
+        const claims = await inbox.runOnce();
+        // Independent pg session, after the handler transaction and before any HTTP reply.
+        const rows = await snapshot();
+        return { receipt, claims, writes, rows };
+      },
+    );
+  }
+  return { receive, snapshot, purge, pool };
 }
