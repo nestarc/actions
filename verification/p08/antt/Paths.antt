@@ -1,0 +1,59 @@
+-- Add to the complete P08-3 module in a temporary project.
+-- Each command describes a feasible PostgreSQL schedule. Only Lib.step
+-- determines the replies and successor states on each edge.
+data Op : Type 0 where
+  execute failWrite withdraw replace : Op
+  deleteFirst replaceFirst undoDelete replaceBefore : Op
+  workerDelete workerDeleteFail workerReplace workerReplaceFail : Op
+
+abbrev attempt : Reply → Trace
+attempt acquired = [ lookup current, finish ]
+attempt r = [ lookup current ]
+
+abbrev events : State → Op → Trace
+events s execute = attempt (step s (lookup current)).1
+events s failWrite = [ lookup current, abort ]
+events s withdraw = [ change absent ]
+events s replace = [ change replaced ]
+events s deleteFirst = [ change absent, lookup oldRow ]
+events s replaceFirst = [ change replaced, lookup oldRow ]
+events s undoDelete = [ pause, lookup current, finish ]
+events s replaceBefore = [ pause, change replaced, lookup current ]
+events s workerDelete = [ lookup current, change absent, finish, change absent ]
+events s workerDeleteFail = [ lookup current, change absent, abort, change absent ]
+events s workerReplace = [ lookup current, change replaced, finish, change replaced ]
+events s workerReplaceFail = [ lookup current, change replaced, abort, change replaced ]
+
+data Sample : Type 0 where
+  obs : Event → Reply → State → Sample
+
+abbrev observe : State → Trace → Seq Sample
+observe s [] = []
+observe s (e ∷ es) = obs e (step s e).1 (step s e).0 ∷ observe (step s e).0 es
+
+-- First child and next sibling. Each child starts in the state computed
+-- by run for its parent's event list.
+data Tree : Type 0 where
+  end : Tree
+  branch : Op → Seq Sample → Tree → Tree → Tree
+
+abbrev expand : (State → Tree) → State → Seq Op → Tree
+expand next s [] = end
+expand next s (op ∷ ops) =
+    branch op (observe s (events s op)) (next (run s (events s op))) (expand next s ops)
+
+-- Only an approved action with the original ID can reach a forced ledger failure.
+-- An absent row can be reissued but cannot be withdrawn twice.
+abbrev serial : State → Seq Op
+serial (ready original) = [ execute, failWrite, withdraw, replace ]
+serial (ready (lost absent)) = [ execute, replace ]
+serial (done (lost absent)) = [ execute, replace ]
+serial s = [ execute, withdraw, replace ]
+
+abbrev layer : (State → Tree) → State → Tree
+layer next s = expand next s (serial s)
+
+abbrev paths : Tree
+paths = expand (layer (layer (layer λ s. end))) initial [ execute, failWrite, withdraw, replace,
+    deleteFirst, replaceFirst, undoDelete, replaceBefore, workerDelete, workerDeleteFail,
+    workerReplace, workerReplaceFail ]

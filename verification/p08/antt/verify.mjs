@@ -1,21 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { project, run } from './cli.mjs';
 
-const project = import.meta.dirname;
-const local = join(project, '.tools');
-const tools = process.env.ANTT_BIN_DIR || (existsSync(local) ? local : null);
 const check = ['check', '--no-cache', 'src'];
 const claims = [
   'reachable_safe',
@@ -35,21 +24,6 @@ const claims = [
   'worker_first',
   'worker_rolls_back',
 ];
-
-function run(name, args, cwd = project, expected = 0) {
-  const bin = tools ? resolve(tools, name) : name;
-  const result = spawnSync(bin, args, { cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  if (result.error?.code === 'ENOENT') {
-    throw new Error(`Missing ${bin}. See verification/p08/antt/README.md for AnTT setup.`);
-  }
-  if (result.error) throw result.error;
-  if (result.status !== expected) {
-    throw new Error(
-      `${name} exited with ${result.status ?? result.signal}\n${result.stderr}${result.stdout}`,
-    );
-  }
-  return result;
-}
 
 // Introduce one higher-priority clause only in a disposable copy. A syntax
 // error or a missing checker must never count as rejection of the proof.

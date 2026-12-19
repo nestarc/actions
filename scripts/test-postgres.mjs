@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
 function testFiles() {
+  if (process.argv.includes('--p08-4')) return ['verification/p08/refinement.test.mjs'];
   if (process.argv.includes('--p08-2')) return ['verification/p08/concurrency.test.mjs'];
   if (process.argv.includes('--p08')) return ['verification/p08/postgres.test.mjs'];
   return readdirSync('test/postgres')

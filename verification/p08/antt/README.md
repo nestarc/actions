@@ -9,6 +9,8 @@ rollback.
 [Lib.antt](src/Lib.antt) proves this rule for a model of the
 [issuance ID candidate](../candidate.mjs). [P08-2](../concurrency.md) provides
 six observations from the real PostgreSQL adapter at `READ COMMITTED`.
+[P08-4](../refinement.md) automatically generates paths from this module
+and compares their observations with the same adapter.
 
 ## Specification
 

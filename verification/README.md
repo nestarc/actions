@@ -9,7 +9,9 @@ For concurrent withdrawal and execution with the issuance ID policy, see
 [P08-2 · PostgreSQL lock ordering](p08/concurrency.md). Run it separately with
 `npm run verify:p08-2`. [P08-3 · Approval continuity in AnTT](p08/antt/README.md)
 defines the rule and checks it over arbitrary finite histories with
-`npm run verify:p08-3`.
+`npm run verify:p08-3`. [P08-4 · Comparing generated paths with Actions](p08/refinement.md)
+uses AnTT to generate 232 paths and replays them against PostgreSQL with
+`npm run verify:p08-4`.
 
 ## Finding
 
@@ -94,5 +96,6 @@ rollback when approval recording fails.
 
 The sequential checks assume a valid deadline, a stable target, an authorized
 caller and retained receipts. The AnTT proof covers the abstract issuance ID
-protocol. Its correspondence to the implementation and external delivery
-remain unproved. The experiments leave the shipped policy, schema and runtime unchanged.
+protocol. P08-4 tests the implementation on a bounded set of paths. A general
+refinement proof and external delivery remain open. The experiments leave the
+shipped policy, schema and runtime unchanged.
