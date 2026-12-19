@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
-const durabilityTest = process.argv.includes('--p08-13');
+const visibilityTest = process.argv.includes('--p08-14');
+const durabilityTest = visibilityTest || process.argv.includes('--p08-13');
 const catchUpTest = process.argv.includes('--p08-12');
 const restoreTest = catchUpTest || process.argv.includes('--p08-11');
 
 function testFiles() {
+  if (visibilityTest) return ['verification/p08/visibility.test.mjs'];
   if (durabilityTest) return ['verification/p08/durability.test.mjs'];
   if (catchUpTest) return ['verification/p08/catchup.test.mjs'];
   if (restoreTest) return ['verification/p08/restore.test.mjs'];
@@ -47,7 +49,7 @@ async function startPostgres() {
   const container = docker(
     [
       'run',
-      // P08-13 restarts the archive after SIGKILL. Keep its data volume until cleanup.
+      // The two-server tests restart the archive. Keep its data volume until cleanup.
       ...(durabilityTest ? [] : ['--rm']),
       '--detach',
       '--publish',
@@ -131,7 +133,8 @@ async function testDurability() {
   const archive = await startPostgres();
   const a = source.container.slice(0, 12);
   const b = archive.container.slice(0, 12);
-  console.log(`P08-13 started disposable PostgreSQL 16 servers A=${a} and B=${b}.`);
+  const stage = visibilityTest ? 'P08-14' : 'P08-13';
+  console.log(`${stage} started disposable PostgreSQL 16 servers A=${a} and B=${b}.`);
   const status = await runTests(tests, {
     ...env,
     ACTIONS_TEST_DATABASE_URL: source.url,
@@ -147,7 +150,8 @@ async function testDurability() {
   docker(['start', archive.container]);
   const url = await waitForPostgres(archive.container, archive.password);
   console.log(`Archive B=${b} accepted connections after restart. Starting a new test process.`);
-  return runTests(['verification/p08/durable-restore.test.mjs'], {
+  const recovery = visibilityTest ? 'visibility-restore' : 'durable-restore';
+  return runTests([`verification/p08/${recovery}.test.mjs`], {
     ...env,
     ACTIONS_TEST_DATABASE_URL: url,
     P08_BACKUP_CONTAINER: archive.container,

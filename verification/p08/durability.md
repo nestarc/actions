@@ -121,7 +121,8 @@ Outbox 0.5.0, Inbox 0.2.0 and Prisma 7.10.1.
   archive are outside the experiment.
 - This is a delivery acknowledgement rule. During an outage A can commit
   and expose a local change before a 503. That change can disappear with A.
-  A consumer requiring recoverable reads must also control local visibility.
+  [P08-14](visibility.md) tests a separate rule for recoverable reads with
+  eight concurrent workers and a view restricted to confirmed values.
 - Each stream starts with an empty base and serializes valid deliveries for
   one effect type. The fixture hashes the full state and reads the entire
   prefix on each confirmation. It assumes all relevant mutations are captured.

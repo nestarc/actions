@@ -26,10 +26,11 @@ async function runTool(db, tool, args, input) {
 
 // Hash all application columns, including Inbox payloads, IDs and timestamps.
 // SQL JSONB keeps microseconds intact. One statement sees a single MVCC snapshot.
-export async function contents(db) {
+export async function contents(db, { completedOnly = false } = {}) {
   const projections = tables.map(
     (table) => `(SELECT COALESCE(jsonb_agg(r ORDER BY to_jsonb(r))::text, '[]')
-                  FROM public.${table} r) AS ${table}`,
+                  FROM public.${table} r
+                  ${completedOnly && table === 'nestarc_inbox' ? "WHERE r.status='COMPLETED'" : ''}) AS ${table}`,
   );
   const {
     rows: [row],

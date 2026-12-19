@@ -49,8 +49,8 @@ export async function initialize(stream, base) {
 }
 
 // Take the head, changes and all receiver hashes from the same snapshot.
-// This fixture serializes deliveries and only seals completed Inbox work.
-export async function snapshot(pool, base) {
+// For concurrent workers, only completed deliveries belong to the recovery point.
+export async function snapshot(pool, base, { completedOnly = false } = {}) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -58,9 +58,9 @@ export async function snapshot(pool, base) {
       rows: [head],
     } = await db.query(`SELECT position,
       EXISTS (SELECT FROM nestarc_inbox WHERE status <> 'COMPLETED') AS pending FROM stream_head`);
-    if (head.pending) throw new Error('Incomplete receiver transaction');
+    if (head.pending && !completedOnly) throw new Error('Incomplete receiver transaction');
     const { rows } = await db.query('SELECT seq,event::text AS body FROM changes ORDER BY seq');
-    const hashes = await contents(db);
+    const hashes = await contents(db, { completedOnly });
     await db.query('COMMIT');
     return { rows, target: { base, end: head.position, digest: digest(base, rows), hashes } };
   } finally {
