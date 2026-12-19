@@ -13,7 +13,9 @@ defines the rule and checks it over arbitrary finite histories with
 uses AnTT to generate 232 paths and replays them against PostgreSQL with
 `npm run verify:p08-4`. [P08-5 · Concurrent workers](p08/workers.md) runs
 2, 8 and 20 workers on one approval during withdrawal and reissue with
-`npm run verify:p08-5`.
+`npm run verify:p08-5`. [P08-6 · Worker loss and commit recovery](p08/recovery.md)
+uses new worker processes to retry the original action after a crash or lost
+commit acknowledgement with `npm run verify:p08-6`.
 
 ## Finding
 
