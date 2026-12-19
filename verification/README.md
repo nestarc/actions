@@ -11,7 +11,9 @@ For concurrent withdrawal and execution with the issuance ID policy, see
 defines the rule and checks it over arbitrary finite histories with
 `npm run verify:p08-3`. [P08-4 · Comparing generated paths with Actions](p08/refinement.md)
 uses AnTT to generate 232 paths and replays them against PostgreSQL with
-`npm run verify:p08-4`.
+`npm run verify:p08-4`. [P08-5 · Concurrent workers](p08/workers.md) runs
+2, 8 and 20 workers on one approval during withdrawal and reissue with
+`npm run verify:p08-5`.
 
 ## Finding
 

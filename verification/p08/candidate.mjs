@@ -3,8 +3,14 @@ import { authorize } from '../../examples/role-change.cjs';
 
 // Research policy for the role-change fixture only. The proposed action's
 // policyVersion is already fixed before the reviewer is known.
-export async function installCandidate({ owner, schema, build }, strategy) {
+export function buildCandidate({ build }, strategy) {
   if (!['revision', 'issuance'].includes(strategy)) throw new Error('Unknown binding strategy');
+  return build({ authorize: (check, tx) => checkBinding(check, tx, strategy) });
+}
+
+export async function installCandidate(db, strategy) {
+  const { owner, schema } = db;
+  const service = buildCandidate(db, strategy);
   await owner.query(`
     ALTER TABLE demo_permissions ADD COLUMN issuance_id bigint GENERATED ALWAYS AS IDENTITY;
     CREATE TABLE approval_bindings (
@@ -19,7 +25,7 @@ export async function installCandidate({ owner, schema, build }, strategy) {
       USING (tenant_id = current_setting('nestarc.tenant_id', true));
     GRANT SELECT, INSERT ON approval_bindings TO ${schema}_app;
   `);
-  return build({ authorize: (check, tx) => checkBinding(check, tx, strategy) });
+  return service;
 }
 
 async function checkBinding(check, tx, strategy) {
