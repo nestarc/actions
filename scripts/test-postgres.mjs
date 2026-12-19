@@ -1,14 +1,18 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
+const durabilityTest = process.argv.includes('--p08-13');
 const catchUpTest = process.argv.includes('--p08-12');
 const restoreTest = catchUpTest || process.argv.includes('--p08-11');
 
 function testFiles() {
+  if (durabilityTest) return ['verification/p08/durability.test.mjs'];
   if (catchUpTest) return ['verification/p08/catchup.test.mjs'];
   if (restoreTest) return ['verification/p08/restore.test.mjs'];
   if (process.argv.includes('--p08-10')) return ['verification/p08/effect-receipts.test.mjs'];
@@ -29,10 +33,10 @@ function testFiles() {
 const tests = testFiles();
 if (!tests.length) throw new Error('No PostgreSQL tests found');
 
-// Never fall back to the application's DATABASE_URL.
-let url = process.env.ACTIONS_TEST_DATABASE_URL;
-let container;
+const containers = new Set();
+let observationDir;
 let child;
+let interrupted = false;
 
 function docker(args, env = process.env) {
   return execFileSync('docker', args, { encoding: 'utf8', env }).trim();
@@ -40,10 +44,11 @@ function docker(args, env = process.env) {
 
 async function startPostgres() {
   const password = randomBytes(24).toString('hex');
-  container = docker(
+  const container = docker(
     [
       'run',
-      '--rm',
+      // P08-13 restarts the archive after SIGKILL. Keep its data volume until cleanup.
+      ...(durabilityTest ? [] : ['--rm']),
       '--detach',
       '--publish',
       '127.0.0.1::5432',
@@ -55,6 +60,13 @@ async function startPostgres() {
     ],
     { ...process.env, POSTGRES_PASSWORD: password },
   );
+  if (!/^[a-f0-9]{64}$/.test(container)) throw new Error('Unexpected Docker container ID');
+  containers.add(container);
+  const url = await waitForPostgres(container, password);
+  return { container, password, url };
+}
+
+async function waitForPostgres(container, password) {
   const address = docker(['port', container, '5432/tcp']);
   if (!/^127\.0\.0\.1:\d+$/.test(address)) throw new Error('Unexpected PostgreSQL port binding');
   const connectionString = `postgresql://actions_test:${password}@${address}/actions_test`;
@@ -73,33 +85,89 @@ async function startPostgres() {
   throw new Error('PostgreSQL did not become ready in 45 seconds');
 }
 
+function removePostgres(container) {
+  if (!containers.has(container)) throw new Error('Unknown test container');
+  docker(['rm', '--force', '--volumes', container]);
+  containers.delete(container);
+}
+
 function cleanup() {
-  if (container) docker(['rm', '--force', container]);
+  for (const container of containers) {
+    try {
+      removePostgres(container);
+    } catch {
+      console.error('Failed to remove PostgreSQL test container', container);
+      process.exitCode = 1;
+    }
+  }
+  if (observationDir) rmSync(observationDir, { recursive: true, force: true });
 }
 process.once('exit', cleanup);
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
+    interrupted = true;
     if (child) child.kill(signal);
     else process.exit(1);
   });
 }
 
-if (restoreTest) {
-  // Run pg_dump and pg_restore only inside the server we create for this test.
-  console.log('Restore tests use a disposable PostgreSQL 16 container regardless of the test URL.');
-  url = await startPostgres();
-} else if (!url) {
-  console.log('ACTIONS_TEST_DATABASE_URL is unset. Starting a disposable PostgreSQL 16 container.');
-  url = await startPostgres();
+async function runTests(files, env) {
+  child = spawn(process.execPath, ['--test', ...files], { stdio: 'inherit', env });
+  const [status] = await once(child, 'exit');
+  child = undefined;
+  return interrupted ? 1 : (status ?? 1);
 }
 
-child = spawn(process.execPath, ['--test', ...tests], {
-  stdio: 'inherit',
-  env: {
+async function testDurability() {
+  observationDir = mkdtempSync(join(tmpdir(), 'actions-p08-durability-'));
+  const env = {
     ...process.env,
+    P08_OBSERVATIONS: join(observationDir, 'observations.json'),
+    P08_ARCHIVE_DATABASE: 'p08_archive_' + randomBytes(16).toString('hex'),
+  };
+  delete env.DATABASE_URL;
+  delete env.P08_ARCHIVE_URL;
+  const source = await startPostgres();
+  const archive = await startPostgres();
+  const a = source.container.slice(0, 12);
+  const b = archive.container.slice(0, 12);
+  console.log(`P08-13 started disposable PostgreSQL 16 servers A=${a} and B=${b}.`);
+  const status = await runTests(tests, {
+    ...env,
+    ACTIONS_TEST_DATABASE_URL: source.url,
+    P08_BACKUP_CONTAINER: source.container,
+    P08_ARCHIVE_URL: archive.url,
+  });
+  if (status !== 0) return status;
+
+  removePostgres(source.container);
+  console.log(`Removed source A=${a} and its data volume.`);
+  docker(['kill', '--signal=KILL', archive.container]);
+  console.log(`Sent SIGKILL to archive B=${b}.`);
+  docker(['start', archive.container]);
+  const url = await waitForPostgres(archive.container, archive.password);
+  console.log(`Archive B=${b} accepted connections after restart. Starting a new test process.`);
+  return runTests(['verification/p08/durable-restore.test.mjs'], {
+    ...env,
     ACTIONS_TEST_DATABASE_URL: url,
-    ...(restoreTest && { P08_BACKUP_CONTAINER: container }),
-  },
-});
-const [status] = await once(child, 'exit');
-process.exitCode = status ?? 1;
+    P08_BACKUP_CONTAINER: archive.container,
+  });
+}
+
+if (durabilityTest) {
+  process.exitCode = await testDurability();
+} else {
+  // Never fall back to the application's DATABASE_URL.
+  const env = { ...process.env };
+  if (restoreTest || !env.ACTIONS_TEST_DATABASE_URL) {
+    console.log(
+      restoreTest
+        ? 'Restore tests use a disposable PostgreSQL 16 container regardless of the test URL.'
+        : 'ACTIONS_TEST_DATABASE_URL is unset. Starting a disposable PostgreSQL 16 container.',
+    );
+    const { container, url } = await startPostgres();
+    env.ACTIONS_TEST_DATABASE_URL = url;
+    if (restoreTest) env.P08_BACKUP_CONTAINER = container;
+  }
+  process.exitCode = await runTests(tests, env);
+}

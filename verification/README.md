@@ -25,11 +25,12 @@ The shipped example still permits an old approval after reissue. Its
 | [P08-10](p08/effect-receipts.md) | A separate key and fingerprint distinguished retries from conflicting content after receiver cleanup. | `npm run verify:p08-10` |
 | [P08-11](p08/restore.md)         | Checking restored data against a trusted recovery point blocked both duplicates and omissions.        | `npm run verify:p08-11` |
 | [P08-12](p08/catchup.md)         | An independent journal recovered 100 post-backup effects and preserved 21 deletions across retries.   | `npm run verify:p08-12` |
+| [P08-13](p08/durability.md)      | A second PostgreSQL server recovered every effect acknowledged after its archive commit.              | `npm run verify:p08-13` |
 
 The proof covers the abstract approval protocol. The implementation tests
 exercise specific schedules. Remaining goals include a general proof of the
-implementation's correspondence to the model, a durable recovery point
-while writes continue, and effects in external systems. Adopting the
+implementation's correspondence to the model, concurrent publication
+of recovery points, and effects in external systems. Adopting the
 candidate in a host also requires a policy for existing approvals without
 issuance IDs.
 
@@ -86,8 +87,10 @@ run the model and start the PostgreSQL comparison. The [runner](../scripts/test-
 uses a disposable PostgreSQL 16 Docker container by default. If you set
 `ACTIONS_TEST_DATABASE_URL`, use a disposable local database with a database
 name, no URL parameters and an administrative test account. The fixture creates
-and drops schemas and roles. P08-11 and P08-12 always start their own
-containers so the backup tools and PostgreSQL server run together.
+and drops schemas and roles. P08-11 through P08-13 always start their own
+containers so the backup tools and PostgreSQL server run together. P08-13
+uses a second PostgreSQL server for the archive and restarts it after
+removing the source.
 
 On `v0.1.0` with Node.js 24.23.0 and PostgreSQL 16, both model tests and
 46 of 47 database tests passed. The default run marks the one observed

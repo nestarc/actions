@@ -63,7 +63,7 @@ export async function journal(t) {
   };
 }
 
-function digest(base, rows) {
+export function digest(base, rows) {
   const entries = rows.map(({ seq, body }) => [seq, body]);
   return createHash('sha256')
     .update(JSON.stringify([base.digest, entries]))

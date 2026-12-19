@@ -118,6 +118,8 @@ Prisma 7.10.1. The published Actions runtime and schema are unchanged.
   covers loss of the receiver database. It assumes the backup, trusted
   metadata and complete independent journal survive. Copying the stream
   is asynchronous. A failure before archival can leave an unrecoverable gap.
+  [P08-13](durability.md) separates the servers and tests when the
+  receiver can safely acknowledge delivery.
 - **Deletion here applies to the live receiver.** The archive contains
   original event bodies and the old backup includes a subsequently deleted
   row. Those copies need their own access and retention policies.

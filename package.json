@@ -55,6 +55,7 @@
     "verify:p08-10": "npm run build && node scripts/test-postgres.mjs --p08-10",
     "verify:p08-11": "npm run build && node scripts/test-postgres.mjs --p08-11",
     "verify:p08-12": "npm run build && node scripts/test-postgres.mjs --p08-12",
+    "verify:p08-13": "npm run build && node scripts/test-postgres.mjs --p08-13",
     "test:consumers": "npm run build && node scripts/test-consumers.mjs",
     "example": "npm run build && node examples/read.cjs",
     "format:check": "prettier --check src test/*.test.cjs test/postgres 'test/consumers/**/*.ts' 'test/consumers/*.cjs' examples/*.cjs 'examples/nest12/*.ts' 'examples/prisma/src/*.ts' scripts/*.mjs",

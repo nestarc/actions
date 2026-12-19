@@ -46,6 +46,7 @@ async function serve(reply, run) {
 }
 
 function receiverStatus(result) {
+  if (result.unavailable) return 503;
   if (result.conflict) return 409;
   if (result.retired) return 204;
   const current = result.rows.find((row) => row.id === result.receipt.id);
@@ -62,7 +63,7 @@ export async function redeliver(inbox, archived, expectedStatus = 204) {
     async (message) => {
       assert.deepEqual(message, archived);
       result = await inbox.receive(message, false);
-      return result.unavailable ? 503 : receiverStatus(result);
+      return receiverStatus(result);
     },
     async (port) => assert.equal(await post(port, archived), expectedStatus),
   );
@@ -82,7 +83,8 @@ export async function deliver(outbox, inbox, fault) {
   }
 
   // Read the receiver's entire HTTP response before cutting the publisher's connection.
-  const expectedStatus = fault === 'changed' ? 409 : fault === 'rollback' ? 503 : 204;
+  const expectedStatus =
+    fault === 'changed' ? 409 : ['rollback', 'unavailable'].includes(fault) ? 503 : 204;
   async function relay(port, message) {
     const responses = await Promise.all(Array.from({ length: copies }, () => post(port, message)));
     assert.deepEqual(responses, Array(copies).fill(expectedStatus));
