@@ -109,5 +109,6 @@ PostgreSQL output settings and a trusted manifest. They cannot establish its
 authenticity or freshness. A real recovery must also reconcile the interval
 after the checkpoint, including deletions, and keep every other writer
 offline until cutover. The in-process gate does not coordinate hosts.
-Physical point-in-time recovery, multi-event catch-up and external side
-effects remain open. The shipped Actions schema and runtime are unchanged.
+[P08-12](catchup.md) recovers a batch of events and deletions after the
+backup. Physical point-in-time recovery and external side effects remain
+open. The shipped Actions schema and runtime are unchanged.

@@ -47,6 +47,7 @@ async function serve(reply, run) {
 
 function receiverStatus(result) {
   if (result.conflict) return 409;
+  if (result.retired) return 204;
   const current = result.rows.find((row) => row.id === result.receipt.id);
   if (current.status !== 'COMPLETED') return 503;
   // Cleanup can update a retained receipt's xmin after its original commit.

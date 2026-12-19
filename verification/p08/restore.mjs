@@ -15,7 +15,7 @@ async function runTool(db, tool, args, input) {
     rows: [row],
   } = await db.query('SELECT current_database() AS name');
   if (!/^[a-f0-9]{64}$/.test(container) || !/^p08_receiver_[a-f0-9]{32}$/.test(row.name)) {
-    throw new Error('Expected a disposable P08 receiver from npm run verify:p08-11');
+    throw new Error('Expected a disposable P08 receiver from the PostgreSQL test runner');
   }
   return execFileSync(
     'docker',

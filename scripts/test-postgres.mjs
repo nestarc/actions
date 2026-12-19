@@ -5,9 +5,11 @@ import { readdirSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
-const restoreTest = process.argv.includes('--p08-11');
+const catchUpTest = process.argv.includes('--p08-12');
+const restoreTest = catchUpTest || process.argv.includes('--p08-11');
 
 function testFiles() {
+  if (catchUpTest) return ['verification/p08/catchup.test.mjs'];
   if (restoreTest) return ['verification/p08/restore.test.mjs'];
   if (process.argv.includes('--p08-10')) return ['verification/p08/effect-receipts.test.mjs'];
   if (process.argv.includes('--p08-9')) return ['verification/p08/effects.test.mjs'];
@@ -84,7 +86,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 if (restoreTest) {
   // Run pg_dump and pg_restore only inside the server we create for this test.
-  console.log('P08-11 uses a disposable PostgreSQL 16 container regardless of the test URL.');
+  console.log('Restore tests use a disposable PostgreSQL 16 container regardless of the test URL.');
   url = await startPostgres();
 } else if (!url) {
   console.log('ACTIONS_TEST_DATABASE_URL is unset. Starting a disposable PostgreSQL 16 container.');

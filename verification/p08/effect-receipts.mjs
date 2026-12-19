@@ -20,24 +20,29 @@ export function fingerprint(key, memberId, role) {
   return createHash('sha256').update(bytes, 'utf8').digest('hex');
 }
 
+export function identifyEffect(effectType, payload, ctx) {
+  const { scope } = ctx;
+  if (
+    scope.kind !== 'tenant' ||
+    ctx.source !== 'members' ||
+    !payload ||
+    Object.keys(payload).length !== 3 ||
+    typeof payload.actionId !== 'string' ||
+    !actionId.test(payload.actionId) ||
+    typeof payload.memberId !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,64}$/.test(payload.memberId) ||
+    !['member', 'admin'].includes(payload.role)
+  ) {
+    throw new InboxPermanentError('Invalid role change', 'INVALID_EFFECT');
+  }
+  const key = [scope.id, payload.actionId, effectType];
+  return { key, digest: fingerprint(key, payload.memberId, payload.role) };
+}
+
 export function receiptWriter(effectType) {
   return async function write(payload, ctx) {
-    const { scope, tx } = ctx;
-    if (
-      scope.kind !== 'tenant' ||
-      ctx.source !== 'members' ||
-      !payload ||
-      Object.keys(payload).length !== 3 ||
-      typeof payload.actionId !== 'string' ||
-      !actionId.test(payload.actionId) ||
-      typeof payload.memberId !== 'string' ||
-      !/^[a-zA-Z0-9_-]{1,64}$/.test(payload.memberId) ||
-      !['member', 'admin'].includes(payload.role)
-    ) {
-      throw new InboxPermanentError('Invalid role change', 'INVALID_EFFECT');
-    }
-    const key = [scope.id, payload.actionId, effectType];
-    const digest = fingerprint(key, payload.memberId, payload.role);
+    const { tx } = ctx;
+    const { key, digest } = identifyEffect(effectType, payload, ctx);
     const inserted = await tx.$executeRawUnsafe(
       `INSERT INTO effect_receipts (tenant_id, action_id, effect_type, fingerprint)
        VALUES ($1, $2, $3, decode($4,'hex'))

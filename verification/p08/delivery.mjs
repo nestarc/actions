@@ -37,9 +37,7 @@ export function envelope(record) {
   };
 }
 
-export async function sender(t) {
-  const { db, actionId, execute, replay, original } = await setup(t);
-  const { owner, schema } = db;
+export async function installOutbox({ owner, schema }) {
   await owner.query(sql('@nestarc/outbox/src/sql/create-outbox-table.sql'));
   // Adapt the example's staging insert on the same restricted Actions connection.
   await owner.query(`
@@ -54,6 +52,45 @@ export async function sender(t) {
     CREATE TRIGGER stage_delivery AFTER INSERT ON demo_outbox
       FOR EACH ROW EXECUTE FUNCTION stage_delivery();
   `);
+  return async function poll(publish, batchSize = 1) {
+    const client = prisma({
+      connectionString: testDatabaseUrl(),
+      options: '-c search_path=' + schema,
+    });
+    class Publisher {
+      publish(record) {
+        return publish(record);
+      }
+    }
+    try {
+      // Guard the poller's unqualified table lookup before it can claim work.
+      const [scope] = await client.$queryRaw`SELECT current_schema() AS schema`;
+      assert.equal(scope.schema, schema);
+      const app = await NestFactory.createApplicationContext(
+        OutboxModule.forRoot({
+          prisma: client,
+          delivery: { mode: 'publisher' },
+          transport: Publisher,
+          polling: { interval: 60000, batchSize },
+          retry: { initialDelay: 0 },
+        }),
+        { logger: false, abortOnError: false },
+      );
+      try {
+        await app.get(OutboxPoller).poll();
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await client.$disconnect();
+    }
+  };
+}
+
+export async function sender(t) {
+  const { db, actionId, execute, replay, original } = await setup(t);
+  const { owner } = db;
+  const poll = await installOutbox(db);
   const receipt = await execute();
   const { rows } = await owner.query(`
     SELECT o.id, o.xmin::text AS xid, m.xmin::text AS member_xid
@@ -90,39 +127,6 @@ export async function sender(t) {
       },
     ]);
   }
-  async function poll(publish) {
-    const client = prisma({
-      connectionString: testDatabaseUrl(),
-      options: '-c search_path=' + schema,
-    });
-    class Publisher {
-      publish(record) {
-        return publish(record);
-      }
-    }
-    try {
-      // Guard the poller's unqualified table lookup before it can claim work.
-      const [scope] = await client.$queryRaw`SELECT current_schema() AS schema`;
-      assert.equal(scope.schema, schema);
-      const app = await NestFactory.createApplicationContext(
-        OutboxModule.forRoot({
-          prisma: client,
-          delivery: { mode: 'publisher' },
-          transport: Publisher,
-          polling: { interval: 60000, batchSize: 1 },
-          retry: { initialDelay: 0 },
-        }),
-        { logger: false, abortOnError: false },
-      );
-      try {
-        await app.get(OutboxPoller).poll();
-      } finally {
-        await app.close();
-      }
-    } finally {
-      await client.$disconnect();
-    }
-  }
   await check('PENDING', 0);
   let issuance = original;
   async function reissuePermission() {
@@ -145,11 +149,11 @@ export function appendHistory(payload, ctx) {
   );
 }
 
-export async function receiver(t, write = appendHistory) {
-  // Inbox scans public. Give it a database containing only this case.
+export async function isolatedPool(t, prefix = 'p08_receiver_') {
+  assert.ok(['p08_receiver_', 'p08_journal_'].includes(prefix));
   const url = new URL(testDatabaseUrl());
   const admin = new Client({ connectionString: url.href });
-  const name = 'p08_receiver_' + randomUUID().replaceAll('-', '');
+  const name = prefix + randomUUID().replaceAll('-', '');
   await admin.connect();
   let pool;
   let created = false;
@@ -167,6 +171,12 @@ export async function receiver(t, write = appendHistory) {
   const connection = { connectionString: url.href };
   pool = new Pool(connection);
   assert.equal((await pool.query('SELECT current_database() AS db')).rows[0].db, name);
+  return { pool, name, connection };
+}
+
+export async function receiver(t, write = appendHistory) {
+  // Inbox scans public. Give it a database containing only this case.
+  const { pool, name, connection } = await isolatedPool(t);
   await pool.query(sql('@nestarc/inbox/sql/create-inbox-table.sql'));
   // The baseline has no uniqueness check or foreign key to an Inbox receipt.
   await pool.query(`CREATE TABLE member_history (
