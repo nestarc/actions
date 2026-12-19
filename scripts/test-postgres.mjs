@@ -5,7 +5,10 @@ import { readdirSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
+const restoreTest = process.argv.includes('--p08-11');
+
 function testFiles() {
+  if (restoreTest) return ['verification/p08/restore.test.mjs'];
   if (process.argv.includes('--p08-10')) return ['verification/p08/effect-receipts.test.mjs'];
   if (process.argv.includes('--p08-9')) return ['verification/p08/effects.test.mjs'];
   if (process.argv.includes('--p08-8')) return ['verification/p08/retention.test.mjs'];
@@ -79,14 +82,22 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-if (!url) {
+if (restoreTest) {
+  // Run pg_dump and pg_restore only inside the server we create for this test.
+  console.log('P08-11 uses a disposable PostgreSQL 16 container regardless of the test URL.');
+  url = await startPostgres();
+} else if (!url) {
   console.log('ACTIONS_TEST_DATABASE_URL is unset. Starting a disposable PostgreSQL 16 container.');
   url = await startPostgres();
 }
 
 child = spawn(process.execPath, ['--test', ...tests], {
   stdio: 'inherit',
-  env: { ...process.env, ACTIONS_TEST_DATABASE_URL: url },
+  env: {
+    ...process.env,
+    ACTIONS_TEST_DATABASE_URL: url,
+    ...(restoreTest && { P08_BACKUP_CONTAINER: container }),
+  },
 });
 const [status] = await once(child, 'exit');
 process.exitCode = status ?? 1;

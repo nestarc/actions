@@ -24,7 +24,7 @@ export async function receiptReceiver(t) {
     INSERT INTO test_commits VALUES (0);
     CREATE FUNCTION count_commit() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
-      UPDATE test_commits SET applied=applied+1;
+      UPDATE public.test_commits SET applied=applied+1;
       RETURN NEW;
     END $$;
     CREATE TRIGGER count_commit AFTER INSERT ON member_history

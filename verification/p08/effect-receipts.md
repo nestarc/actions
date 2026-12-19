@@ -100,8 +100,9 @@ handler error and the persisted `DEAD` status. Inbox 0.2.0 stores the generic
   Use trusted routing and stable action IDs. Assume the first valid writer
   is authoritative and keep the receipt across the full redelivery horizon.
 - These tests cover effects in the receiver transaction and independent
-  service instances in one Node.js process. They leave stale backup recovery,
-  simultaneous receipt deletion and external services open.
+  service instances in one Node.js process. [P08-11](restore.md) examines
+  mismatched restores of history, receipts and Inbox. Simultaneous receipt
+  deletion and external services remain open.
 
 ## Reproduce
 

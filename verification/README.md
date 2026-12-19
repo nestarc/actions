@@ -23,11 +23,12 @@ The shipped example still permits an old approval after reissue. Its
 | [P08-8](p08/retention.md)        | Payload cleanup preserved deduplication. Receipt deletion allowed a second write.                     | `npm run verify:p08-8`  |
 | [P08-9](p08/effects.md)          | A retained business key covered new message IDs and deleted Inbox receipts.                           | `npm run verify:p08-9`  |
 | [P08-10](p08/effect-receipts.md) | A separate key and fingerprint distinguished retries from conflicting content after receiver cleanup. | `npm run verify:p08-10` |
+| [P08-11](p08/restore.md)         | Checking restored data against a trusted recovery point blocked both duplicates and omissions.        | `npm run verify:p08-11` |
 
 The proof covers the abstract approval protocol. The implementation tests
 exercise specific schedules. Remaining goals include a general proof of the
-implementation's correspondence to the model, recovery when backups omit
-recent receipts, and effects in external systems. Adopting the candidate in
+implementation's correspondence to the model, recovering changes after the
+last trusted checkpoint, and effects in external systems. Adopting the candidate in
 a host also requires a policy for existing approvals without issuance IDs.
 
 ## Finding
@@ -83,7 +84,8 @@ run the model and start the PostgreSQL comparison. The [runner](../scripts/test-
 uses a disposable PostgreSQL 16 Docker container by default. If you set
 `ACTIONS_TEST_DATABASE_URL`, use a disposable local database with a database
 name, no URL parameters and an administrative test account. The fixture creates
-and drops schemas and roles.
+and drops schemas and roles. P08-11 always starts its own container so the
+backup tools and the PostgreSQL server run together.
 
 On `v0.1.0` with Node.js 24.23.0 and PostgreSQL 16, both model tests and
 46 of 47 database tests passed. The default run marks the one observed

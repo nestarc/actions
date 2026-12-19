@@ -55,15 +55,15 @@ function receiverStatus(result) {
 }
 
 // Transport redelivery after Outbox has already marked the original event SENT.
-export async function redeliver(inbox, archived) {
+export async function redeliver(inbox, archived, expectedStatus = 204) {
   let result;
   await serve(
     async (message) => {
       assert.deepEqual(message, archived);
       result = await inbox.receive(message, false);
-      return receiverStatus(result);
+      return result.unavailable ? 503 : receiverStatus(result);
     },
-    async (port) => assert.equal(await post(port, archived), 204),
+    async (port) => assert.equal(await post(port, archived), expectedStatus),
   );
   return result;
 }
