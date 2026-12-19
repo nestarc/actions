@@ -89,18 +89,6 @@ for (const variant of ['example', 'revision', 'issuance']) {
       }
       assert.equal((await service.get(actor, id)).state, trace.action);
       const actual = await observe(db, service, id);
-      // Report only the known example discrepancy. A future conforming
-      // example passes without changing the model or the test.
-      if (
-        variant === 'example' &&
-        trace.action === 'approved' &&
-        trace.permission === 'reissued' &&
-        expected === 'STALE_PLAN' &&
-        actual === 'COMMIT' &&
-        process.env.P08_STRICT !== '1'
-      ) {
-        return t.todo('P08 gap: approve -> withdraw -> reissue -> execute returned COMMIT');
-      }
       assert.equal(actual, expected, ['approve', ...trace.steps, 'execute'].join(' -> '));
     });
   }

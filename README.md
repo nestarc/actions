@@ -33,6 +33,12 @@ This starts a disposable PostgreSQL 16 container using Docker. Alternatively, po
 
 In the [role change example](https://github.com/nestarc/actions/blob/v0.1.0/examples/role-change.cjs), two tenants share the same member ID. Only the selected tenant changes from `member` to `admin`. Twenty concurrent execution requests return the same receipt. A failed ledger event rolls back the role change, the domain event and the approval consumption.
 
+## Preserve approval continuity in the development build
+
+The local PostgreSQL adapter adds an optional `bindApproval` helper and `@nestarc/actions/sql/003-approval-bindings.sql`. These additions are unreleased. The [current role-change example](examples/role-change.cjs) uses both. Its host policy checks live permissions under a row lock and records the reviewer's issuance ID in the approval transaction. A withdrawal and regrant then makes the old approval stale.
+
+Apply migration 003 after 001 and grant the runtime role `SELECT, INSERT` on `nestarc_approval_bindings` before enabling the helper. Existing approvals without a binding need fresh intent. Keep already executed receipts. See the [cutover and recovery rules](verification/p08/adoption.md) and [verification results](verification/README.md).
+
 ## Use PostgreSQL for approved writes
 
 The adapter accepts a host-supplied `pg.Pool`. Install `pg` in the host and locate the schema shipped with the package.

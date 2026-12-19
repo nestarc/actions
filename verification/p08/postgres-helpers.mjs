@@ -6,18 +6,19 @@ import { installCandidate } from './candidate.mjs';
 const permission = [actor.tenantId, reviewer.approverId, 'members.approveRole'];
 const scope = "tenant_id=$1 AND subject_type='approver' AND subject_id=$2 AND permission=$3";
 
-export async function withdraw(client, original) {
+export async function withdraw(client, original, example = false) {
   const { rows } = await client.query(
-    `DELETE FROM demo_permissions WHERE ${scope} RETURNING issuance_id`,
+    `DELETE FROM demo_permissions WHERE ${scope}
+       RETURNING ${example ? 'approval_key' : 'issuance_id'} AS issuance_id`,
     permission,
   );
   assert.deepEqual(rows, [{ issuance_id: original }]);
 }
 
-export async function reissue(client, original) {
+export async function reissue(client, original, example = false) {
   const { rows } = await client.query(
     `INSERT INTO demo_permissions (tenant_id, subject_type, subject_id, permission)
-     VALUES ($1,'approver',$2,$3) RETURNING issuance_id`,
+     VALUES ($1,'approver',$2,$3) RETURNING ${example ? 'approval_key' : 'issuance_id'} AS issuance_id`,
     permission,
   );
   assert.notEqual(rows[0].issuance_id, original);
@@ -54,15 +55,18 @@ export async function waitForBlock(t, db, blocker, operation, waiterPid, waiting
   assert.fail(`No PostgreSQL lock wait observed for ${operation} behind PID ${blocker}`);
 }
 
-export async function setup(t) {
+export async function setup(t, example = false) {
   const db = await fixture(t);
-  const service = await installCandidate(db, 'issuance');
+  const service = example ? db.service : await installCandidate(db, 'issuance');
+  const key = example ? 'approval_key' : 'issuance_id';
+  const bindings = example ? 'nestarc_approval_bindings' : 'approval_bindings';
+  const saved = example ? 'issuance_id' : 'permission_key';
   const { actionId } = await service.propose(actor, name, 'ticket-1', input);
   const approved = await service.decide(reviewer, actionId, 'approve');
   assert.equal(approved.state, 'approved');
   assert.equal(approved.result, null);
   const { rows } = await db.owner.query(
-    `SELECT issuance_id, current_setting('server_version') AS version
+    `SELECT ${key} AS issuance_id, current_setting('server_version') AS version
        FROM demo_permissions WHERE ${scope}`,
     permission,
   );
@@ -77,8 +81,8 @@ export async function setup(t) {
     const { rows } = await db.store.transaction(actor.tenantId, true, async ({ tx }) => {
       await tx.query("SET LOCAL lock_timeout='5s'");
       return tx.query(
-        `SELECT a.state, a.result, m.role, m.version-1 AS changes, b.permission_key AS binding,
-                (SELECT issuance_id FROM demo_permissions WHERE ${scope}) AS issuance,
+        `SELECT a.state, a.result, m.role, m.version-1 AS changes, b.${saved} AS binding,
+                (SELECT ${key} FROM demo_permissions WHERE ${scope}) AS issuance,
                 (SELECT count(*)::int FROM demo_outbox WHERE tenant_id=$1 AND action_id=$5) AS outbox,
                 (SELECT jsonb_build_object('memberId', member_id, 'role', role)
                    FROM demo_outbox WHERE tenant_id=$1 AND action_id=$5) AS payload,
@@ -87,7 +91,7 @@ export async function setup(t) {
                 (SELECT performed_by FROM nestarc_action_events
                   WHERE tenant_id=$1 AND action_id=$5 AND state='executed') AS executor
            FROM nestarc_actions a
-           JOIN approval_bindings b USING (tenant_id, action_id)
+           JOIN ${bindings} b USING (tenant_id, action_id)
            JOIN demo_members m ON m.tenant_id=a.tenant_id AND m.member_id=$4
           WHERE a.tenant_id=$1 AND a.action_id=$5 AND a.approver_id=$2 AND b.approver_id=$2`,
         [...permission, input.memberId, actionId],

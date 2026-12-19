@@ -1,9 +1,9 @@
 # P08-4 · Comparing AnTT paths with Actions and PostgreSQL
 
-**All 232 generated paths matched the issuance ID policy.** Each run compared
+**All 232 generated paths matched both issuance policies.** Each policy compared
 1,333 observations across seven reachable states, 23 state/event pairs and
 all nine model replies. A separate control detected a commit that the model
-forbids when the worker used the example policy without the issuance check.
+forbids when the worker used the legacy policy without the issuance check.
 
 ## Reproduce
 
@@ -104,8 +104,9 @@ agree on all seven observations.
 
 ## Evidence and limits
 
-Three consecutive runs with Node.js 24.23.0 and PostgreSQL 16.16 in fresh
-containers produced identical traces. Each run observed 172 acquisitions,
+The original candidate and the [P08-23 example](adoption.md) use separate
+approval transactions and binding tables. Both runs on Node.js 24.23.0 and
+PostgreSQL 16.16 produced identical traces. Each observed 172 acquisitions,
 88 commits, 84 rollbacks, 94 replays, 86 denials, 122 stale plans, 577 applied
 permission changes, 68 waiting changes and 42 pauses. The SHA-256 of
 the ordered, compact JSON traces matched for AnTT and PostgreSQL
@@ -115,7 +116,7 @@ checks each tuple directly before computing the digest.
 
 The control uses the generated `replace → execute` prefix. It keeps the
 candidate's original approval binding and switches only the worker to the
-[example policy](../../examples/role-change.cjs). The expected reply is
+legacy [live-authority check](../../examples/role-change.cjs). The expected reply is
 `stale` with the action still approved. The observed reply is `committed`
 with one role change, one Outbox row and one execution event. Only this
 specific difference passes the control. Its observations are excluded from

@@ -3,10 +3,49 @@ import type {
   ActionSession,
   ActionStore,
   ActionTransaction,
+  PolicyCheck,
   StoredState,
 } from '../contracts';
 import { ActionError } from '../errors';
 import { identifier } from '../validation';
+
+/**
+ * Call inside the approval/execution policy after locking and checking live authority.
+ * Both identifiers come from trusted host rows held until commit. Requires migration 003.
+ */
+export async function bindApproval(
+  check: PolicyCheck,
+  tx: ActionTransaction,
+  binding: { issuanceId: string; generationId?: string },
+): Promise<void> {
+  if (check.phase !== 'approve' && check.phase !== 'execute')
+    throw new ActionError('INVALID_STATE');
+  const key = [
+    identifier(check.actor.tenantId),
+    identifier(check.actionId),
+    identifier(check.approverId),
+    identifier(binding.issuanceId),
+    binding.generationId === undefined ? null : identifier(binding.generationId),
+  ];
+  if (check.phase === 'approve') {
+    const { rows } = await tx.query(
+      `INSERT INTO nestarc_approval_bindings
+       (tenant_id,action_id,approver_id,issuance_id,generation_id)
+       VALUES ($1,$2,$3,$4,$5) RETURNING action_id`,
+      key,
+    );
+    if (rows.length !== 1 || rows[0]?.action_id !== check.actionId)
+      throw new ActionError('INVALID_STATE');
+    return;
+  }
+  const { rows } = await tx.query(
+    `SELECT 1 FROM nestarc_approval_bindings
+     WHERE tenant_id=$1 AND action_id=$2 AND approver_id=$3 AND issuance_id=$4
+       AND generation_id IS NOT DISTINCT FROM $5`,
+    key,
+  );
+  if (rows.length !== 1) throw new ActionError('STALE_PLAN');
+}
 
 interface Connection extends ActionTransaction {
   release(error?: Error | boolean): void;

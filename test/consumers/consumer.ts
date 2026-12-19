@@ -9,7 +9,7 @@ import {
   type Invocation,
   type ReadAction,
 } from '@nestarc/actions';
-import { PostgresActionStore } from '@nestarc/actions/postgres';
+import { bindApproval, PostgresActionStore } from '@nestarc/actions/postgres';
 import { validateTenantId } from '@nestarc/api-keys';
 import { OutboxEvent, OutboxTenantAdminService } from '@nestarc/outbox';
 import { InMemoryRbacStorage, RbacModule, RbacService } from '@nestarc/rbac';
@@ -50,6 +50,8 @@ function checkOutbox(tenantId: string) {
 
 async function main() {
   assert.equal(typeof PostgresActionStore, 'function');
+  assert.equal(typeof bindApproval, 'function');
+  require.resolve('@nestarc/actions/sql/003-approval-bindings.sql');
   require.resolve('@nestarc/actions/sql/001-actions.sql');
   const app = await NestFactory.createApplicationContext(
     ActionsModule.register({

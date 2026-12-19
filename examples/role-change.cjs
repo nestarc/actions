@@ -1,4 +1,5 @@
 const { Action, ActionError } = require('@nestarc/actions');
+const { bindApproval } = require('@nestarc/actions/postgres');
 
 const name = 'members.changeRole';
 
@@ -65,7 +66,7 @@ class RoleChange {
 
 Action({ name, permission: name, mode: 'write', parse })(RoleChange);
 
-async function authorize(check, tx) {
+async function checkAuthority(check, tx) {
   if (check.name !== name || check.permission !== name) return false;
   const needsReviewer = ['review', 'approve', 'reject', 'revoke', 'execute'].includes(check.phase);
   if (!needsReviewer && !['propose', 'inspect'].includes(check.phase)) return false;
@@ -90,21 +91,60 @@ async function authorize(check, tx) {
   if (!rows.length) return false;
 
   // The reviewer is unknown at proposal time. Recheck their permission separately at execution.
+  let issuanceId;
   if (needsReviewer) {
     if (!check.approverId || check.approverId === agentId) return false;
     const reviewer = await tx.query(
-      `SELECT 1 FROM demo_permissions
+      `SELECT * FROM demo_permissions
         WHERE tenant_id = $1 AND subject_type = 'approver' AND subject_id = $2
           AND permission = 'members.approveRole' ${lock}`,
       [tenantId, check.approverId],
     );
     if (!reviewer.rows.length) return false;
+    issuanceId = reviewer.rows[0].approval_key;
   }
-  return { allowed: true, version: rows[0].version, expiresAt: Number(rows[0].expires_ms) };
+  return {
+    allowed: true,
+    version: rows[0].version,
+    expiresAt: Number(rows[0].expires_ms),
+    issuanceId,
+  };
+}
+
+async function authorize(check, tx) {
+  const authority = await checkAuthority(check, tx);
+  if (!authority) return false;
+  const { issuanceId, ...policy } = authority;
+  if (check.phase === 'approve' || check.phase === 'execute') {
+    await bindApproval(check, tx, { issuanceId });
+  }
+  return policy;
+}
+
+// Apply once to the host's permission table. A change of subject or scope
+// ends the old issuance, even if a later update restores the original values.
+async function installApprovalKeys(pool) {
+  await pool.query(`
+    ALTER TABLE demo_permissions ADD COLUMN approval_key uuid NOT NULL DEFAULT gen_random_uuid();
+    CREATE FUNCTION assign_approval_key() RETURNS trigger
+      LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+      BEGIN
+        IF TG_OP='INSERT' OR
+           (NEW.tenant_id, NEW.subject_type, NEW.subject_id, NEW.permission)
+           IS DISTINCT FROM (OLD.tenant_id, OLD.subject_type, OLD.subject_id, OLD.permission)
+        THEN NEW.approval_key := gen_random_uuid();
+        ELSE NEW.approval_key := OLD.approval_key;
+        END IF;
+        RETURN NEW;
+      END;
+    $$;
+    CREATE TRIGGER permission_issuance BEFORE INSERT OR UPDATE ON demo_permissions
+      FOR EACH ROW EXECUTE FUNCTION assign_approval_key();
+  `);
 }
 
 // Run once in a fresh, disposable schema using the host pool's search_path.
-async function setup(pool) {
+async function setup(pool, { legacy = false } = {}) {
   await pool.query(`
     CREATE TABLE demo_members (
       tenant_id text NOT NULL, member_id text NOT NULL,
@@ -155,6 +195,7 @@ async function setup(pool) {
              clock_timestamp() + interval '1 hour'
         FROM demo_members;
   `);
+  if (!legacy) await installApprovalKeys(pool);
 }
 
-module.exports = { RoleChange, authorize, setup };
+module.exports = { RoleChange, authorize, setup, checkAuthority, installApprovalKeys };

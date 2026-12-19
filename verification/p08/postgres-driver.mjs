@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { ActionError } from '@nestarc/actions';
+import { checkAuthority } from '../../examples/role-change.cjs';
 import { actor, input, reviewer } from '../../test/postgres/fixture.cjs';
 import { reissue, setup, waitForBlock, withdraw, withGate } from './postgres-helpers.mjs';
 
 // The driver takes command names only. It cannot see AnTT's expected samples.
 export async function postgresDriver(t, policy = 'issuance') {
-  const { db, service, original, approved, check, actionId } = await setup(t);
-  const worker = policy === 'example' ? db.service : service;
+  const example = policy === 'example';
+  const { db, service, original, approved, check, actionId } = await setup(t, example);
+  const worker = policy === 'legacy' ? db.build({ authorize: checkAuthority }) : service;
   const execute = () => worker.execute(actor, actionId);
   const issued = new Set([original]);
   let live = original;
@@ -70,8 +72,9 @@ export async function postgresDriver(t, policy = 'issuance') {
         await waitForBlock(t, db, pid, 'execute');
         await record('pause', 'idle');
       }
-      if (live !== null) await withdraw(gate, live);
-      const next = op === 'withdraw' || op === 'deleteFirst' ? null : await reissue(gate, original);
+      if (live !== null) await withdraw(gate, live, example);
+      const next =
+        op === 'withdraw' || op === 'deleteFirst' ? null : await reissue(gate, original, example);
       if (op === 'deleteFirst' || op === 'replaceFirst') {
         pending = start(execute());
         await waitForBlock(t, db, pid, 'execute');
@@ -94,7 +97,7 @@ export async function postgresDriver(t, policy = 'issuance') {
     await withGate(db, async (permission, changer, startWorker) => {
       await withGate(db, async (ledger, gate, startDelete) => {
         await ledger.query('LOCK TABLE nestarc_action_events IN SHARE MODE');
-        if (undo) await withdraw(permission, live);
+        if (undo) await withdraw(permission, live, example);
         const execution = startWorker(execute());
         let waiting;
         if (undo) {
@@ -116,7 +119,7 @@ export async function postgresDriver(t, policy = 'issuance') {
         await record('lookup current', 'acquired', true);
         let deleting;
         if (competing) {
-          deleting = startDelete(withdraw(permission, live));
+          deleting = startDelete(withdraw(permission, live, example));
           await waitForBlock(t, db, pid, 'withdraw', changer);
           await record('change ' + competing, 'waiting', true);
         }
@@ -126,7 +129,8 @@ export async function postgresDriver(t, policy = 'issuance') {
         // above. Commit it only after checking the worker's outcome.
         if (deleting) {
           await deleting;
-          const next = competing === 'replaced' ? await reissue(permission, original) : null;
+          const next =
+            competing === 'replaced' ? await reissue(permission, original, example) : null;
           await commitChange(permission, next);
         }
       });

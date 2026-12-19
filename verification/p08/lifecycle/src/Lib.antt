@@ -1,0 +1,884 @@
+-- Four safety arguments on finite event lists. No imports, postulates,
+-- native extensions or width limits on the counters.
+infixr 5 ◌∷◌
+data Seq (A : Type 0) : Type 0 where
+  [] : Seq A
+  ◌∷◌ : A → Seq A → Seq A
+
+data Counter : Type 0 where
+  base : Counter
+  tick : Counter → Counter
+
+data Test : Type 0 where
+  pass fail : Test
+
+abbrev Both : Test → Test → Test
+Both pass b = b
+Both fail b = fail
+
+abbrev same : Counter → Counter → Test
+same base base = pass
+same base (tick y) = fail
+same (tick x) base = fail
+same (tick x) (tick y) = same x y
+
+abbrev Before : Counter → Counter → Type 0
+Before x base = ⊥
+Before base (tick y) = Unit {0}
+Before (tick x) (tick y) = Before x y
+
+abbrev AtMost : Counter → Counter → Type 0
+AtMost x y = Before x (tick y)
+
+abbrev Fails : Test → Type 0
+Fails pass = ⊥
+Fails fail = Unit {0}
+
+reflexive : (x : Counter) → AtMost x x
+reflexive base = tt
+reflexive (tick x) = reflexive x
+
+advance : (x y : Counter) → Before x y → Before x (tick y)
+advance x base h = absurd h
+advance base (tick y) h = tt
+advance (tick x) (tick y) h = advance x y h
+
+different : (x y : Counter) → Before x y → Fails (same x y)
+different x base h = absurd h
+different base (tick y) h = tt
+different (tick x) (tick y) h = different x y h
+
+-- Use the equality computation in definitions with an arbitrary result.
+accept_equal : (x : Counter) (A : Type 0) (f : Test → A) → Id A (f (same x x)) (f pass)
+accept_equal base A f = refl
+accept_equal (tick x) A f = accept_equal x A f
+
+-- A generation denotes the rank of a fresh grant in one member's lineage.
+-- The issue operation carries its predecessor. Every normal message carries
+-- its bound grant generation and the expected predecessor version.
+data Member : Type 0 where
+  live retired : Counter → Counter → Member
+
+data Edit : Type 0 where
+  update erase : Edit
+
+data Delivery : Type 0 where
+  applyEdit : Counter → Counter → Edit → Delivery
+  issue : Counter → Delivery
+
+data MemberReply : Type 0 where
+  updated deleted created ignored : MemberReply
+
+abbrev edit : Counter → Counter → Edit → Test → Member × MemberReply
+edit g v k fail = (live g v, ignored)
+edit g v update pass = (live g (tick v), updated)
+edit g v erase pass = (retired g (tick v), deleted)
+
+abbrev renew : Counter → Counter → Test → Member × MemberReply
+renew g v fail = (retired g v, ignored)
+renew g v pass = (live (tick g) base, created)
+
+abbrev receive : Member → Delivery → Member × MemberReply
+receive (live g v) (applyEdit x y k) = edit g v k (Both (same x g) (same y v))
+receive (retired g v) (issue x) = renew g v (same x g)
+receive s e = (s, ignored)
+
+abbrev receiveAll : Member → Seq Delivery → Member
+receiveAll s [] = s
+receiveAll s (e ∷ es) = receiveAll (receive s e).0 es
+
+-- A generation can be closed because it is strictly older than the active
+-- one or because its own deletion marker is still current.
+abbrev Closed : Counter → Member → Type 0
+Closed t (live g v) = Before t g
+Closed t (retired g v) = AtMost t g
+
+edit_closed : (t g v : Counter) (k : Edit) (b : Test) → Before t g → Closed t (edit g v k b).0
+edit_closed t g v k fail h = h
+edit_closed t g v update pass h = h
+edit_closed t g v erase pass h = advance t g h
+
+renew_closed : (t g v : Counter) (b : Test) → AtMost t g → Closed t (renew g v b).0
+renew_closed t g v fail h = h
+renew_closed t g v pass h = h
+
+closed_step : (t : Counter) (s : Member) (e : Delivery) → Closed t s → Closed t (receive s e).0
+closed_step t (live g v) (applyEdit x y k) h = edit_closed t g v k (Both (same x g) (same y v)) h
+closed_step t (retired g v) (issue x) h = renew_closed t g v (same x g) h
+closed_step t s e h = h
+
+closed_forever :
+    (t : Counter) (s : Member) (es : Seq Delivery) → Closed t s → Closed t (receiveAll s es)
+closed_forever t s [] h = h
+closed_forever t s (e ∷ es) h = closed_forever t (receive s e).0 es (closed_step t s e h)
+
+reject_edit : (g v : Counter) (k : Edit) (b c : Test)
+    → Fails b
+    → Id (Member × MemberReply) (edit g v k (Both b c)) (live g v, ignored)
+reject_edit g v k pass c h = absurd h
+reject_edit g v k fail c h = refl
+
+reject_closed : (t : Counter) (s : Member) (y : Counter) (k : Edit)
+    → Closed t s
+    → Id (Member × MemberReply) (receive s (applyEdit t y k)) (s, ignored)
+reject_closed t (live g v) y k h = reject_edit g v k (same t g) (same y v) (different t g h)
+reject_closed t (retired g v) y k h = refl
+
+-- Quantify over any finite series of reissues, next-version messages,
+-- duplicates, delayed messages and additional deletions.
+retired_isolation : (t v : Counter) (es : Seq Delivery) (y : Counter) (k : Edit)
+    → Id
+        (Member × MemberReply)
+        (receive (receiveAll (retired t v) es) (applyEdit t y k))
+        (receiveAll (retired t v) es, ignored)
+retired_isolation t v es y k =
+    reject_closed t (receiveAll (retired t v) es) y k
+      (closed_forever t (retired t v) es (reflexive t))
+
+-- The deletion and reissue starting states are reachable at every rank.
+erase_current : (g v : Counter)
+    → Id
+        (Member × MemberReply)
+        (receive (live g v) (applyEdit g v erase))
+        (retired g (tick v), deleted)
+erase_current g v =
+    tr Test (same g g)
+      (λ b.
+        Id (Member × MemberReply) (edit g v erase (Both b (same v v)))
+          (retired g (tick v), deleted))
+      pass (accept_equal g Test λ b. b) (accept_equal v (Member × MemberReply) (edit g v erase))
+
+renew_current : (g v : Counter)
+    → Id (Member × MemberReply) (receive (retired g v) (issue g)) (live (tick g) base, created)
+renew_current g v = accept_equal g (Member × MemberReply) (renew g v)
+
+reject_version : (g v : Counter) (k : Edit) (b c : Test)
+    → Fails c
+    → Id (Member × MemberReply) (edit g v k (Both b c)) (live g v, ignored)
+reject_version g v k b pass h = absurd h
+reject_version g v k pass fail h = refl
+reject_version g v k fail fail h = refl
+
+stale_version : (g v x y : Counter) (k : Edit)
+    → Before y v
+    → Id (Member × MemberReply) (receive (live g v) (applyEdit x y k)) (live g v, ignored)
+stale_version g v x y k h = reject_version g v k (same x g) (same y v) (different y v h)
+
+abbrev Newer : Counter → Member → Type 0
+Newer t (live g v) = Before t g
+Newer t (retired g v) = Before t g
+
+newer_edit : (t g v : Counter) (k : Edit) (b : Test) → Before t g → Newer t (edit g v k b).0
+newer_edit t g v k fail h = h
+newer_edit t g v update pass h = h
+newer_edit t g v erase pass h = h
+
+newer_renew : (t g v : Counter) (b : Test) → Before t g → Newer t (renew g v b).0
+newer_renew t g v fail h = h
+newer_renew t g v pass h = advance t g h
+
+newer_step : (t : Counter) (s : Member) (e : Delivery) → Newer t s → Newer t (receive s e).0
+newer_step t (live g v) (applyEdit x y k) h = newer_edit t g v k (Both (same x g) (same y v)) h
+newer_step t (retired g v) (issue x) h = newer_renew t g v (same x g) h
+newer_step t s e h = h
+
+newer_forever :
+    (t : Counter) (s : Member) (es : Seq Delivery) → Newer t s → Newer t (receiveAll s es)
+newer_forever t s [] h = h
+newer_forever t s (e ∷ es) h = newer_forever t (receive s e).0 es (newer_step t s e h)
+
+reject_renew : (g v : Counter) (b : Test)
+    → Fails b
+    → Id (Member × MemberReply) (renew g v b) (retired g v, ignored)
+reject_renew g v pass h = absurd h
+reject_renew g v fail h = refl
+
+reject_newer : (t : Counter) (s : Member)
+    → Newer t s
+    → Id (Member × MemberReply) (receive s (issue t)) (s, ignored)
+reject_newer t (live g v) h = refl
+reject_newer t (retired g v) h = reject_renew g v (same t g) (different t g h)
+
+one_successor : (t : Counter) (es : Seq Delivery)
+    → Id
+        (Member × MemberReply)
+        (receive (receiveAll (live (tick t) base) es) (issue t))
+        (receiveAll (live (tick t) base) es, ignored)
+one_successor t es =
+    reject_newer t (receiveAll (live (tick t) base) es)
+      (newer_forever t (live (tick t) base) es (reflexive t))
+
+-- A position identifies one authenticated prefix of a single append-only
+-- log. The four fields are epoch, contiguous archive end, confirmed end and
+-- visible end. Unsafe positions are representable in the state type.
+data Journal : Type 0 where
+  store : Counter → Counter → Counter → Counter → Journal
+
+data Work : Type 0 where
+  append confirm expose restore promote : Work
+
+data Request : Type 0 where
+  request : Counter → Work → Counter → Test → Request
+
+data Verdict : Type 0 where
+  rejected staged acknowledged published restored elected : Verdict
+
+abbrev epoch : Journal → Counter
+epoch (store f p c v) = f
+
+abbrev visible : Journal → Counter
+visible (store f p c v) = v
+
+-- Only the next position may be appended. The witness confirms the
+-- contiguous archive end. Local publication, recovery and election check
+-- the candidate's position and digest against the confirmed witness.
+abbrev required : Journal → Work → Counter
+required (store f p c v) append = tick p
+required (store f p c v) confirm = p
+required (store f p c v) expose = c
+required (store f p c v) restore = c
+required (store f p c v) promote = c
+
+abbrev decide : Journal → Work → Test → Journal × Verdict
+decide j w fail = (j, rejected)
+decide (store f p c v) append pass = (store f (tick p) c v, staged)
+decide (store f p c v) confirm pass = (store f p p v, acknowledged)
+decide (store f p c v) expose pass = (store f p c c, published)
+decide (store f p c v) restore pass = (store f c c c, restored)
+decide (store f p c v) promote pass = (store (tick f) c c c, elected)
+
+abbrev send : Journal → Request → Journal × Verdict
+send j (request x w n d) = decide j w (Both (same x (epoch j)) (Both (same n (required j w)) d))
+
+abbrev history : Journal → Seq Request → Journal
+history j [] = j
+history j (r ∷ rs) = history (send j r).0 rs
+
+abbrev root : Journal
+root = store base base base base
+
+abbrev Ordered : Journal → Type 0
+Ordered (store f p c v) = (AtMost v c) × (AtMost c p)
+
+transitive : (x y z : Counter) → AtMost x y → AtMost y z → AtMost x z
+transitive base y z a b = tt
+transitive (tick x) base z a b = absurd a
+transitive (tick x) (tick y) base a b = absurd b
+transitive (tick x) (tick y) (tick z) a b = transitive x y z a b
+
+decide_ordered : (j : Journal) (w : Work) (b : Test) → Ordered j → Ordered (decide j w b).0
+decide_ordered j w fail h = h
+decide_ordered (store f p c v) append pass h = (h.0, advance c (tick p) h.1)
+decide_ordered (store f p c v) confirm pass h = (transitive v c p h.0 h.1, reflexive p)
+decide_ordered (store f p c v) expose pass h = (reflexive c, h.1)
+decide_ordered (store f p c v) restore pass h = (reflexive c, reflexive c)
+decide_ordered (store f p c v) promote pass h = (reflexive c, reflexive c)
+
+step_ordered : (j : Journal) (r : Request) → Ordered j → Ordered (send j r).0
+step_ordered j (request x w n d) h =
+    decide_ordered j w (Both (same x (epoch j)) (Both (same n (required j w)) d)) h
+
+history_ordered : (j : Journal) (rs : Seq Request) → Ordered j → Ordered (history j rs)
+history_ordered j [] h = h
+history_ordered j (r ∷ rs) h = history_ordered (send j r).0 rs (step_ordered j r h)
+
+visible_is_durable : (rs : Seq Request) → Ordered (history root rs)
+visible_is_durable rs = history_ordered root rs (tt, tt)
+
+-- Every prior observation remains covered by the current view. Promotions
+-- and recovery may discard a staged suffix but cannot undo publication.
+decide_preserves_read : (x : Counter) (j : Journal) (w : Work) (b : Test)
+    → Ordered j
+    → AtMost x (visible j)
+    → AtMost x (visible (decide j w b).0)
+decide_preserves_read x j w fail h a = a
+decide_preserves_read x (store f p c v) append pass h a = a
+decide_preserves_read x (store f p c v) confirm pass h a = a
+decide_preserves_read x (store f p c v) expose pass h a = transitive x v c a h.0
+decide_preserves_read x (store f p c v) restore pass h a = transitive x v c a h.0
+decide_preserves_read x (store f p c v) promote pass h a = transitive x v c a h.0
+
+step_preserves_read : (x : Counter) (j : Journal) (r : Request)
+    → Ordered j
+    → AtMost x (visible j)
+    → AtMost x (visible (send j r).0)
+step_preserves_read x j (request f w n d) h a =
+    decide_preserves_read x j w (Both (same f (epoch j)) (Both (same n (required j w)) d)) h a
+
+preserves_read : (x : Counter) (j : Journal) (rs : Seq Request)
+    → Ordered j
+    → AtMost x (visible j)
+    → AtMost x (visible (history j rs))
+preserves_read x j [] h a = a
+preserves_read x j (r ∷ rs) h a =
+    preserves_read x (send j r).0 rs (step_ordered j r h) (step_preserves_read x j r h a)
+
+no_read_rollback : (prefix suffix : Seq Request)
+    → AtMost (visible (history root prefix)) (visible (history (history root prefix) suffix))
+no_read_rollback prefix suffix =
+    preserves_read (visible (history root prefix)) (history root prefix) suffix
+      (visible_is_durable prefix) (reflexive (visible (history root prefix)))
+
+-- Every acknowledged position must survive even when publication lags.
+abbrev certified : Journal → Counter
+certified (store f p c v) = c
+
+decide_preserves_ack : (x : Counter) (j : Journal) (w : Work) (b : Test)
+    → Ordered j
+    → AtMost x (certified j)
+    → AtMost x (certified (decide j w b).0)
+decide_preserves_ack x j w fail h a = a
+decide_preserves_ack x (store f p c v) append pass h a = a
+decide_preserves_ack x (store f p c v) confirm pass h a = transitive x c p a h.1
+decide_preserves_ack x (store f p c v) expose pass h a = a
+decide_preserves_ack x (store f p c v) restore pass h a = a
+decide_preserves_ack x (store f p c v) promote pass h a = a
+
+step_preserves_ack : (x : Counter) (j : Journal) (r : Request)
+    → Ordered j
+    → AtMost x (certified j)
+    → AtMost x (certified (send j r).0)
+step_preserves_ack x j (request f w n d) h a =
+    decide_preserves_ack x j w (Both (same f (epoch j)) (Both (same n (required j w)) d)) h a
+
+preserves_ack : (x : Counter) (j : Journal) (rs : Seq Request)
+    → Ordered j
+    → AtMost x (certified j)
+    → AtMost x (certified (history j rs))
+preserves_ack x j [] h a = a
+preserves_ack x j (r ∷ rs) h a =
+    preserves_ack x (send j r).0 rs (step_ordered j r h) (step_preserves_ack x j r h a)
+
+abbrev Ack : Verdict → Type 0
+Ack acknowledged = Unit {0}
+Ack a = ⊥
+
+abbrev Passes : Test → Type 0
+Passes pass = Unit {0}
+Passes fail = ⊥
+
+pass_left : (a b : Test) → Passes (Both a b) → Passes a
+pass_left pass b h = tt
+pass_left fail b h = absurd h
+
+pass_right : (a b : Test) → Passes (Both a b) → Passes b
+pass_right pass b h = h
+pass_right fail b h = absurd h
+
+matched_bound : (a b : Counter) → Passes (same a b) → AtMost a b
+matched_bound base b h = tt
+matched_bound (tick a) base h = absurd h
+matched_bound (tick a) (tick b) h = matched_bound a b h
+
+ack_matched : (j : Journal) (b : Test) → Ack (decide j confirm b).1 → Passes b
+ack_matched j fail a = absurd a
+ack_matched j pass a = tt
+
+ack_installed : (x : Counter) (j : Journal) (b : Test)
+    → Ack (decide j confirm b).1
+    → AtMost x (required j confirm)
+    → AtMost x (certified (decide j confirm b).0)
+ack_installed x j fail h a = absurd h
+ack_installed x (store f p c v) pass h a = a
+
+ack_bound : (j : Journal) (f n : Counter) (d : Test)
+    → Ack (send j (request f confirm n d)).1
+    → AtMost n (certified (send j (request f confirm n d)).0)
+ack_bound j f n d a =
+    ack_installed n j (Both (same f (epoch j)) (Both (same n (required j confirm)) d)) a (
+      matched_bound n (required j confirm) (
+        pass_left (same n (required j confirm)) d (
+          pass_right (same f (epoch j)) (Both (same n (required j confirm)) d)
+            (ack_matched j (Both (same f (epoch j)) (Both (same n (required j confirm)) d)) a))))
+
+ack_survives : (prefix : Seq Request) (f n : Counter) (d : Test) (suffix : Seq Request)
+    → Ack (send (history root prefix) (request f confirm n d)).1
+    → AtMost n (certified (history (send (history root prefix) (request f confirm n d)).0 suffix))
+ack_survives prefix f n d suffix a =
+    preserves_ack n (send (history root prefix) (request f confirm n d)).0 suffix
+      (step_ordered (history root prefix) (request f confirm n d) (visible_is_durable prefix))
+      (ack_bound (history root prefix) f n d a)
+
+-- Reject a gap, stale prefix, or mismatched digest even with a current epoch.
+deny_position : (j : Journal) (w : Work) (a b d : Test)
+    → Fails b
+    → Id (Journal × Verdict) (decide j w (Both a (Both b d))) (j, rejected)
+deny_position j w a pass d h = absurd h
+deny_position j w pass fail d h = refl
+deny_position j w fail fail d h = refl
+
+stale_candidate : (j : Journal) (w : Work) (x n : Counter) (d : Test)
+    → Before n (required j w)
+    → Id (Journal × Verdict) (send j (request x w n d)) (j, rejected)
+stale_candidate j w x n d h =
+    deny_position j w (same x (epoch j)) (same n (required j w)) d (different n (required j w) h)
+
+later : (x y : Counter) → Before x y → Fails (same y x)
+later x base h = absurd h
+later base (tick y) h = tt
+later (tick x) (tick y) h = later x y h
+
+gap_rejected : (j : Journal) (w : Work) (x n : Counter) (d : Test)
+    → Before (required j w) n
+    → Id (Journal × Verdict) (send j (request x w n d)) (j, rejected)
+gap_rejected j w x n d h =
+    deny_position j w (same x (epoch j)) (same n (required j w)) d (later (required j w) n h)
+
+deny_digest : (j : Journal) (w : Work) (a b : Test)
+    → Id (Journal × Verdict) (decide j w (Both a (Both b fail))) (j, rejected)
+deny_digest j w pass pass = refl
+deny_digest j w pass fail = refl
+deny_digest j w fail b = refl
+
+digest_rejected : (j : Journal) (w : Work) (x n : Counter)
+    → Id (Journal × Verdict) (send j (request x w n fail)) (j, rejected)
+digest_rejected j w x n = deny_digest j w (same x (epoch j)) (same n (required j w))
+
+-- A successful election fences all commands carrying the previous epoch.
+decide_fenced : (x : Counter) (j : Journal) (w : Work) (b : Test)
+    → Before x (epoch j)
+    → Before x (epoch (decide j w b).0)
+decide_fenced x j w fail h = h
+decide_fenced x (store f p c v) append pass h = h
+decide_fenced x (store f p c v) confirm pass h = h
+decide_fenced x (store f p c v) expose pass h = h
+decide_fenced x (store f p c v) restore pass h = h
+decide_fenced x (store f p c v) promote pass h = advance x f h
+
+step_fenced :
+    (x : Counter) (j : Journal) (r : Request) → Before x (epoch j) → Before x (epoch (send j r).0)
+step_fenced x j (request f w n d) h =
+    decide_fenced x j w (Both (same f (epoch j)) (Both (same n (required j w)) d)) h
+
+fenced_forever : (x : Counter) (j : Journal) (rs : Seq Request)
+    → Before x (epoch j)
+    → Before x (epoch (history j rs))
+fenced_forever x j [] h = h
+fenced_forever x j (r ∷ rs) h = fenced_forever x (send j r).0 rs (step_fenced x j r h)
+
+deny_epoch : (j : Journal) (w : Work) (a b : Test)
+    → Fails a
+    → Id (Journal × Verdict) (decide j w (Both a b)) (j, rejected)
+deny_epoch j w pass b h = absurd h
+deny_epoch j w fail b h = refl
+
+stale_epoch : (j : Journal) (x : Counter) (w : Work) (n : Counter) (d : Test)
+    → Before x (epoch j)
+    → Id (Journal × Verdict) (send j (request x w n d)) (j, rejected)
+stale_epoch j x w n d h =
+    deny_epoch j w (same x (epoch j)) (Both (same n (required j w)) d) (different x (epoch j) h)
+
+abbrev Won : Verdict → Type 0
+Won elected = Unit {0}
+Won a = ⊥
+
+election_fences : (j : Journal) (b : Test)
+    → Won (decide j promote b).1
+    → Before (epoch j) (epoch (decide j promote b).0)
+election_fences j fail h = absurd h
+election_fences (store f p c v) pass h = reflexive f
+
+old_writer_silent : (j : Journal) (e k : Counter) (d : Test)
+    → Won (send j (request e promote k d)).1
+    → (suffix : Seq Request) (w : Work) (n : Counter) (b : Test)
+    → Id
+        (Journal × Verdict)
+        (send (history (send j (request e promote k d)).0 suffix) (request (epoch j) w n b))
+        (history (send j (request e promote k d)).0 suffix, rejected)
+old_writer_silent j e k d h suffix w n b =
+    stale_epoch (history (send j (request e promote k d)).0 suffix) (epoch j) w n b (
+      fenced_forever (epoch j) (send j (request e promote k d)).0 suffix
+        (election_fences j (Both (same e (epoch j)) (Both (same k (required j promote)) d)) h))
+
+both_match : (x y : Counter) (A : Type 0) (f : Test → A)
+    → Id A (f (Both (same x x) (Both (same y y) pass))) (f pass)
+both_match base y A f = accept_equal y A λ b. f (Both b pass)
+both_match (tick x) y A f = both_match x y A f
+
+restore_exact : (f p c v : Counter)
+    → Id
+        (Journal × Verdict)
+        (send (store f p c v) (request f restore c pass))
+        (store f c c c, restored)
+restore_exact f p c v = both_match f c (Journal × Verdict) (decide (store f p c v) restore)
+
+elect_exact : (f p c v : Counter)
+    → Id
+        (Journal × Verdict)
+        (send (store f p c v) (request f promote c pass))
+        (store (tick f) c c c, elected)
+elect_exact f p c v = both_match f c (Journal × Verdict) (decide (store f p c v) promote)
+
+-- Fix one keyed provider reference. Each attempt proposes a fresh result
+-- token, but only the first one may be stored with an external mutation.
+data Receipt : Type 0 where
+  empty : Receipt
+  saved : Counter → Counter → Receipt
+
+data Attempt : Type 0 where
+  submit : Counter → Counter → Attempt
+  disconnect restart : Attempt
+
+data ProviderReply : Type 0 where
+  applied replayed : Counter → ProviderReply
+  conflict silent : ProviderReply
+
+abbrev reuse : Counter → Test → ProviderReply
+reuse r pass = replayed r
+reuse r fail = conflict
+
+abbrev provider : Receipt → Attempt → Receipt × ProviderReply
+provider empty (submit x r) = (saved x r, applied r)
+provider (saved x r) (submit y z) = (saved x r, reuse r (same x y))
+provider s disconnect = (s, silent)
+provider s restart = (s, silent)
+
+abbrev retry : Receipt → Seq Attempt → Receipt
+retry s [] = s
+retry s (a ∷ es) = retry (provider s a).0 es
+
+-- Count applications independently of stored receipts. Applied means the
+-- business operation committed, even if the connection subsequently died.
+abbrev applied_count : ProviderReply → Counter → Counter
+applied_count (applied r) n = tick n
+applied_count a n = n
+
+abbrev count : Receipt → Seq Attempt → Counter
+count s [] = base
+count s (a ∷ es) = applied_count (provider s a).1 (count (provider s a).0 es)
+
+retry_keeps_receipt :
+    (x r : Counter) (es : Seq Attempt) → Id Receipt (retry (saved x r) es) (saved x r)
+retry_keeps_receipt x r [] = refl
+retry_keeps_receipt x r (submit y z ∷ es) = retry_keeps_receipt x r es
+retry_keeps_receipt x r (disconnect ∷ es) = retry_keeps_receipt x r es
+retry_keeps_receipt x r (restart ∷ es) = retry_keeps_receipt x r es
+
+reuse_quiet : (r : Counter) (b : Test) (n : Counter)
+    → Id Counter n base
+    → Id Counter (applied_count (reuse r b) n) base
+reuse_quiet r pass n h = h
+reuse_quiet r fail n h = h
+
+no_more_effects : (x r : Counter) (es : Seq Attempt) → Id Counter (count (saved x r) es) base
+no_more_effects x r [] = refl
+no_more_effects x r (submit y z ∷ es) =
+    reuse_quiet r (same x y) (count (saved x r) es) (no_more_effects x r es)
+no_more_effects x r (disconnect ∷ es) = no_more_effects x r es
+no_more_effects x r (restart ∷ es) = no_more_effects x r es
+
+single_application :
+    (x r : Counter) (es : Seq Attempt) → Id Counter (count empty (submit x r ∷ es)) (tick base)
+single_application x r es =
+    tr Counter (count (saved x r) es) (λ n. Id Counter (tick n) (tick base)) base
+      (no_more_effects x r es) refl
+
+same_result : (x r z : Counter) (es : Seq Attempt)
+    → Id
+        (Receipt × ProviderReply)
+        (provider (retry (saved x r) es) (submit x z))
+        (saved x r, replayed r)
+same_result x r z es =
+    tr Receipt (retry (saved x r) es)
+      (λ s. Id (Receipt × ProviderReply) (provider s (submit x z)) (saved x r, replayed r))
+      (saved x r) (retry_keeps_receipt x r es)
+      (accept_equal x (Receipt × ProviderReply) λ b. (saved x r, reuse r b))
+
+reject_changed : (x r : Counter) (b : Test)
+    → Fails b
+    → Id (Receipt × ProviderReply) (saved x r, reuse r b) (saved x r, conflict)
+reject_changed x r pass h = absurd h
+reject_changed x r fail h = refl
+
+content_conflict : (x y r z : Counter) (es : Seq Attempt)
+    → Fails (same x y)
+    → Id
+        (Receipt × ProviderReply)
+        (provider (retry (saved x r) es) (submit y z))
+        (saved x r, conflict)
+content_conflict x y r z es h =
+    tr Receipt (retry (saved x r) es)
+      (λ s. Id (Receipt × ProviderReply) (provider s (submit y z)) (saved x r, conflict))
+      (saved x r) (retry_keeps_receipt x r es) (reject_changed x r (same x y) h)
+
+-- One immutable approval. Test tracks authority in the verified history,
+-- including whether the action has already run. A private backup can carry
+-- stale authority. The limit is the earlier of the grant and action deadlines.
+data Mode : Type 0 where
+  online : Mode
+  privateCopy : Test → Mode
+
+data Producer : Type 0 where
+  gate : Counter → Test → Mode → Producer
+
+data Task : Type 0 where
+  wait withdraw execute : Task
+  load verify : Test → Task
+
+data Outcome : Type 0 where
+  wrote skipped : Outcome
+
+abbrev early : Counter → Counter → Test
+early n base = fail
+early base (tick t) = pass
+early (tick n) (tick t) = early n t
+
+abbrev attempt : Counter → Test → Producer × Outcome
+attempt n fail = (gate n pass online, skipped)
+attempt n pass = (gate n fail online, wrote)
+
+abbrev run : Counter → Producer → Task → Producer × Outcome
+run t (gate n a m) wait = (gate (tick n) a m, skipped)
+run t (gate n a m) withdraw = (gate n fail m, skipped)
+run t (gate n a m) (load b) = (gate n a (privateCopy b), skipped)
+run t (gate n a m) (verify pass) = (gate n a online, skipped)
+run t (gate n pass online) execute = attempt n (early n t)
+run t s e = (s, skipped)
+
+abbrev tasks : Counter → Producer → Seq Task → Producer
+tasks t s [] = s
+tasks t s (e ∷ es) = tasks t (run t s e).0 es
+
+abbrev Barred : Counter → Producer → Type 0
+Barred t (gate n fail m) = Unit {0}
+Barred t (gate n pass m) = AtMost t n
+
+too_late : (n t : Counter) → AtMost t n → Fails (early n t)
+too_late n base h = tt
+too_late base (tick t) h = absurd h
+too_late (tick n) (tick t) h = too_late n t h
+
+expired_attempt : (n t : Counter) (b : Test) → Fails b → AtMost t n → Barred t (attempt n b).0
+expired_attempt n t pass h a = absurd h
+expired_attempt n t fail h a = a
+
+remain_barred : (t : Counter) (s : Producer) (e : Task) → Barred t s → Barred t (run t s e).0
+remain_barred t (gate n pass m) wait h = advance t (tick n) h
+remain_barred t (gate n fail m) wait h = tt
+remain_barred t (gate n a m) withdraw h = tt
+remain_barred t (gate n pass m) (load b) h = h
+remain_barred t (gate n fail m) (load b) h = tt
+remain_barred t (gate n pass m) (verify pass) h = h
+remain_barred t (gate n fail m) (verify pass) h = tt
+remain_barred t (gate n pass online) execute h = expired_attempt n t (early n t) (too_late n t h) h
+remain_barred t s e h = h
+
+barred_forever : (t : Counter) (s : Producer) (es : Seq Task) → Barred t s → Barred t (tasks t s es)
+barred_forever t s [] h = h
+barred_forever t s (e ∷ es) h = barred_forever t (run t s e).0 es (remain_barred t s e h)
+
+skip_expired : (n : Counter) (b : Test)
+    → Fails b
+    → Id (Producer × Outcome) (attempt n b) (gate n pass online, skipped)
+skip_expired n pass h = absurd h
+skip_expired n fail h = refl
+
+skip_barred : (t : Counter) (s : Producer)
+    → Barred t s
+    → Id (Producer × Outcome) (run t s execute) (s, skipped)
+skip_barred t (gate n pass online) h = skip_expired n (early n t) (too_late n t h)
+skip_barred t (gate n fail m) h = refl
+skip_barred t (gate n pass (privateCopy b)) h = refl
+
+no_revival : (t n : Counter) (m : Mode) (es : Seq Task)
+    → Id
+        (Producer × Outcome)
+        (run t (tasks t (gate n fail m) es) execute)
+        (tasks t (gate n fail m) es, skipped)
+no_revival t n m es =
+    skip_barred t (tasks t (gate n fail m) es) (barred_forever t (gate n fail m) es tt)
+
+immutable_expiry : (t n : Counter) (m : Mode) (es : Seq Task)
+    → AtMost t n
+    → Id
+        (Producer × Outcome)
+        (run t (tasks t (gate n pass m) es) execute)
+        (tasks t (gate n pass m) es, skipped)
+immutable_expiry t n m es h =
+    skip_barred t (tasks t (gate n pass m) es) (barred_forever t (gate n pass m) es h)
+
+backup_private : (t n : Counter) (a b : Test)
+    → Id
+        (Producer × Outcome)
+        (run t (gate n a (privateCopy b)) execute)
+        (gate n a (privateCopy b), skipped)
+backup_private t n pass b = refl
+backup_private t n fail b = refl
+
+withdrawal_final : (t : Counter) (s : Producer) (es : Seq Task)
+    → Id
+        (Producer × Outcome)
+        (run t (tasks t (run t s withdraw).0 es) execute)
+        (tasks t (run t s withdraw).0 es, skipped)
+withdrawal_final t (gate n a m) es = no_revival t n m es
+
+abbrev Applied : Outcome → Type 0
+Applied wrote = Unit {0}
+Applied skipped = ⊥
+
+spent_attempt : (t n : Counter) (b : Test) → Applied (attempt n b).1 → Barred t (attempt n b).0
+spent_attempt t n pass h = tt
+spent_attempt t n fail h = absurd h
+
+spent : (t : Counter) (s : Producer) → Applied (run t s execute).1 → Barred t (run t s execute).0
+spent t (gate n pass online) h = spent_attempt t n (early n t) h
+spent t (gate n fail m) h = absurd h
+spent t (gate n pass (privateCopy b)) h = absurd h
+
+no_second_write : (t : Counter) (s : Producer) (es : Seq Task)
+    → Applied (run t s execute).1
+    → Id
+        (Producer × Outcome)
+        (run t (tasks t (run t s execute).0 es) execute)
+        (tasks t (run t s execute).0 es, skipped)
+no_second_write t s es h =
+    skip_barred t (tasks t (run t s execute).0 es)
+      (barred_forever t (run t s execute).0 es (spent t s h))
+
+-- Couple member replay to the archive witness. A fixed stream supplies
+-- bytes at each position. Events for unrelated members leave this projection
+-- unchanged and can be represented by an ignored delivery.
+abbrev Covers : Counter → Seq Delivery → Type 0
+Covers base ds = Unit {0}
+Covers (tick m) [] = ⊥
+Covers (tick m) (d ∷ ds) = Covers m ds
+
+abbrev replay : Member → Counter → Seq Delivery → Member
+replay s base ds = s
+replay s (tick m) [] = s
+replay s (tick m) (d ∷ ds) = replay (receive s d).0 m ds
+
+replay_closed : (t : Counter) (s : Member) (n m : Counter) (ds : Seq Delivery)
+    → Covers m ds
+    → AtMost n m
+    → Closed t (replay s n ds)
+    → Closed t (replay s m ds)
+replay_closed t s base base ds cover a h = h
+replay_closed t s (tick n) base ds cover a h = absurd a
+replay_closed t s n (tick m) [] cover a h = absurd cover
+replay_closed t s base (tick m) (d ∷ ds) cover a h =
+    replay_closed t (receive s d).0 base m ds cover tt (closed_step t s d h)
+replay_closed t s (tick n) (tick m) (d ∷ ds) cover a h =
+    replay_closed t (receive s d).0 n m ds cover a h
+
+abbrev recovered : Seq Request → Seq Request → Counter
+recovered prefix suffix = certified (history (history root prefix) suffix)
+
+visible_bound : (j : Journal) → Ordered j → AtMost (visible j) (certified j)
+visible_bound (store f p c v) h = h.0
+
+observation_covered :
+    (prefix suffix : Seq Request) → AtMost (visible (history root prefix)) (recovered prefix suffix)
+observation_covered prefix suffix =
+    transitive (visible (history root prefix)) (visible (history (history root prefix) suffix))
+      (recovered prefix suffix) (no_read_rollback prefix suffix)
+      (visible_bound (history (history root prefix) suffix)
+        (history_ordered (history root prefix) suffix (visible_is_durable prefix)))
+
+-- A generation that appeared deleted in a public read stays closed after
+-- restoring the entire later certified prefix, even across many elections.
+recovery_isolation :
+    (prefix suffix : Seq Request) (s : Member) (ds : Seq Delivery) (t y : Counter) (k : Edit)
+    → Covers (recovered prefix suffix) ds
+    → Closed t (replay s (visible (history root prefix)) ds)
+    → Id
+        (Member × MemberReply)
+        (receive (replay s (recovered prefix suffix) ds) (applyEdit t y k))
+        (replay s (recovered prefix suffix) ds, ignored)
+recovery_isolation prefix suffix s ds t y k cover h =
+    reject_closed t (replay s (recovered prefix suffix) ds) y k (
+      replay_closed t s (visible (history root prefix)) (recovered prefix suffix) ds cover
+        (observation_covered prefix suffix) h)
+
+-- Reachability witnesses. The first entry erases a member and is published.
+-- A reissue is certified before failover. A delayed old edit arrives after
+-- recovery, followed by a valid update against the new lifetime.
+abbrev first : Seq Request
+first = [ request base append (tick base) pass, request base confirm (tick base) pass,
+    request base expose (tick base) pass ]
+
+abbrev failover : Seq Request
+failover = [ request base append (tick (tick base)) pass,
+    request base confirm (tick (tick base)) pass, request base promote (tick (tick base)) pass,
+    request base append (tick (tick (tick base))) pass ]
+
+abbrev records : Seq Delivery
+records = [ applyEdit base base erase, issue base ]
+
+example_ack :
+    Ack
+      (send
+        (history root [ request base append (tick base) pass ])
+        (request base confirm (tick base) pass)).1
+example_ack = tt
+
+example_election : Won (send (history root first) (request base promote (tick base) pass)).1
+example_election = tt
+
+example_promoted :
+    Id Journal
+      (history (history root first) failover)
+      (store (tick base) (tick (tick base)) (tick (tick base)) (tick (tick base)))
+example_promoted = refl
+
+example_isolation :
+    Id
+      (Member × MemberReply)
+      (receive
+        (replay (live base base) (recovered first failover) records)
+        (applyEdit base base erase))
+      (live (tick base) base, ignored)
+example_isolation = recovery_isolation first failover (live base base) records base base erase tt tt
+
+example_new_edit :
+    Id
+      (Member × MemberReply)
+      (receive
+        (replay (live base base) (recovered first failover) records)
+        (applyEdit (tick base) base update))
+      (live (tick base) (tick base), updated)
+example_new_edit = refl
+
+example_valid :
+    Id
+      (Producer × Outcome)
+      (run
+        (tick base)
+        (tasks (tick base) (gate base pass online) [ load fail, verify pass ])
+        execute)
+      (gate base fail online, wrote)
+example_valid = refl
+
+example_revoked :
+    Id
+      (Producer × Outcome)
+      (run
+        (tick base)
+        (tasks (tick base) (gate base pass online) [ withdraw, load pass, verify pass ])
+        execute)
+      (gate base fail online, skipped)
+example_revoked = refl
+
+example_expired :
+    Id
+      (Producer × Outcome)
+      (run
+        (tick base)
+        (tasks (tick base) (gate base pass online) [ load pass, wait, verify pass ])
+        execute)
+      (gate (tick base) pass online, skipped)
+example_expired = refl
+
+example_lost_response :
+    Id
+      (Receipt × ProviderReply)
+      (provider (retry empty [ submit base base, disconnect, restart ]) (submit base (tick base)))
+      (saved base base, replayed base)
+example_lost_response = refl
+
+example_conflict :
+    Id
+      (Receipt × ProviderReply)
+      (provider (retry empty [ submit base base, restart ]) (submit (tick base) (tick base)))
+      (saved base base, conflict)
+example_conflict = refl

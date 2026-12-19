@@ -103,6 +103,14 @@ for (const [label, query, code] of [
   ],
   ['agent permission', "DELETE FROM demo_permissions WHERE subject_type='agent'", 'FORBIDDEN'],
   ['human permission', "DELETE FROM demo_permissions WHERE subject_type='approver'", 'FORBIDDEN'],
+  [
+    'reissued human permission even when all original columns are supplied',
+    `WITH withdrawn AS (
+       DELETE FROM demo_permissions WHERE subject_type='approver' RETURNING *
+     ) INSERT INTO demo_permissions SELECT * FROM withdrawn`,
+    'STALE_PLAN',
+  ],
+  ['missing approval binding', 'DELETE FROM nestarc_approval_bindings', 'STALE_PLAN'],
   ['delegation', 'UPDATE demo_grants SET revoked_at=now()', 'FORBIDDEN'],
   ['policy version', 'UPDATE demo_grants SET version=version+1', 'STALE_PLAN'],
   ['resource revision', 'UPDATE demo_members SET version=version+1', 'STALE_PLAN'],

@@ -6,7 +6,6 @@ import { postgresDriver } from './postgres-driver.mjs';
 
 const paths = generatePaths();
 const label = (path) => path.map(({ op }) => op).join(' → ');
-const observed = new Map();
 const digest = (traces) => createHash('sha256').update(JSON.stringify(traces)).digest('hex');
 
 test('P08-4 / refuse truncated, empty or trailing AnTT data', () => {
@@ -48,43 +47,46 @@ async function compare(driver, path) {
   return observations;
 }
 
-for (const path of paths) {
-  test('P08-4 / ' + label(path), async (t) => {
-    observed.set(label(path), await compare(await postgresDriver(t), path));
+for (const policy of ['issuance', 'example']) {
+  const observed = new Map();
+  for (const path of paths) {
+    test('P08-4 / ' + policy + ' / ' + label(path), async (t) => {
+      observed.set(label(path), await compare(await postgresDriver(t, policy), path));
+    });
+  }
+
+  test('P08-4 / ' + policy + ' coverage', (t) => {
+    assert.equal(observed.size, paths.length);
+    const actual = paths.map((path) => observed.get(label(path)));
+    const transitions = new Set();
+    const counts = {};
+    for (const path of actual) {
+      let state = 'ready/original';
+      for (const sample of path.flatMap(({ steps }) => steps)) {
+        transitions.add(state + '/' + sample.event);
+        state = sample.phase + '/' + sample.grant;
+        counts[sample.reply] = (counts[sample.reply] ?? 0) + 1;
+      }
+    }
+    assert.equal(transitions.size, 23);
+    assert.equal(digest(actual), digest(paths));
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    t.diagnostic(
+      `${actual.length} paths matched across ${total} observations and ${transitions.size} state/event pairs`,
+    );
+    t.diagnostic('Observed replies ' + JSON.stringify(counts));
+    t.diagnostic('AnTT and PostgreSQL trace SHA-256 ' + digest(actual));
   });
 }
 
-test('P08-4 / candidate coverage', (t) => {
-  assert.equal(observed.size, paths.length);
-  const actual = paths.map((path) => observed.get(label(path)));
-  const transitions = new Set();
-  const counts = {};
-  for (const path of actual) {
-    let state = 'ready/original';
-    for (const sample of path.flatMap(({ steps }) => steps)) {
-      transitions.add(state + '/' + sample.event);
-      state = sample.phase + '/' + sample.grant;
-      counts[sample.reply] = (counts[sample.reply] ?? 0) + 1;
-    }
-  }
-  assert.equal(transitions.size, 23);
-  assert.equal(digest(actual), digest(paths));
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  t.diagnostic(
-    `${actual.length} paths matched across ${total} observations and ${transitions.size} state/event pairs`,
-  );
-  t.diagnostic('Observed replies ' + JSON.stringify(counts));
-  t.diagnostic('AnTT and PostgreSQL trace SHA-256 ' + digest(actual));
-});
-
-// Run an AnTT-generated prefix through the example's execution policy,
+// Run an AnTT-generated prefix through the legacy execution policy,
 // which does not consult the saved issuance ID. Only the known concrete
 // mismatch is evidence that the comparison detects a missing check.
 test('P08-4 / control detects a commit after replacement without the ID check', async (t) => {
   const prefix = paths
     .find((path) => path[0].op === 'replace' && path[1].op === 'execute')
     .slice(0, 2);
-  const driver = await postgresDriver(t, 'example');
+  const driver = await postgresDriver(t, 'legacy');
   await assert.rejects(compare(driver, prefix), (error) => {
     assert.equal(error.code, 'ERR_ASSERTION');
     assert.deepEqual(error.expected, [

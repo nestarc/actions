@@ -11,8 +11,8 @@ actions. The remaining 75 actions had no committed change. These totals
 exclude the separate retry after each batch.
 
 The results apply to the [issuance ID candidate](candidate.mjs). The
-[original example](../README.md#finding) still permits an old approval after
-reissue in the sequential P08 comparison. That case remains marked TODO.
+[original example](../README.md#finding) permitted an old approval after
+reissue. [P08-23](adoption.md) closes that gap in the development build.
 
 ## Observed outcomes
 

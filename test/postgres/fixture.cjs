@@ -56,7 +56,7 @@ function runtimePool(schema) {
   });
 }
 
-async function fixture(t) {
+async function fixture(t, { legacy = false } = {}) {
   const schema = 'actions_' + randomUUID().replaceAll('-', '');
   const role = schema + '_app';
   const owner = new Pool({
@@ -83,7 +83,9 @@ async function fixture(t) {
   await owner.query('CREATE ROLE ' + role + ' NOLOGIN NOSUPERUSER NOBYPASSRLS');
   createdRole = true;
   await owner.query(sql('001-actions'));
-  await setup(owner);
+  if (!legacy) await owner.query(sql('003-approval-bindings'));
+  await setup(owner, { legacy });
+  if (!legacy) await owner.query(`GRANT INSERT ON nestarc_approval_bindings TO ${role}`);
   await owner.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role};
     GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role};
     GRANT INSERT ON nestarc_action_events,nestarc_actions,demo_outbox TO ${role};

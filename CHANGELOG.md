@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in `bindApproval` to the PostgreSQL adapter and optional migration `003-approval-bindings.sql`. A host can persist the reviewer permission issuance and optional target generation at approval and require an exact match at execution.
+- Update the role-change and Prisma examples to enforce issuance continuity. Existing unbound approvals need fresh intent when the policy is enabled. The v1 ledger and APIs for hosts that keep their current policies remain compatible.
+
 ## [0.1.0]
 
 Version 0.1.0 keeps the public TypeScript API and the v1 PostgreSQL ledger from `0.1.0-alpha.0`. Existing installations can upgrade the package in place. Keep the tables and business keys intact. No SQL migration is required.

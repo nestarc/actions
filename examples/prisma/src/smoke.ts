@@ -133,6 +133,7 @@ async function main() {
     assert.equal(current.name, schema);
     for (const path of [
       '@nestarc/actions/sql/001-actions.sql',
+      '@nestarc/actions/sql/003-approval-bindings.sql',
       '@nestarc/outbox/src/sql/create-outbox-table.sql',
     ]) {
       await pool.query(readFileSync(require.resolve(path), 'utf8'));

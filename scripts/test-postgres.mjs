@@ -8,15 +8,24 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 
 const twoServerTest = [
+  ['--p08-21', 'external', 'external-restore'],
+  ['--p08-20', 'gaps', 'gaps-restore'],
+  ['--p08-17', 'producer', 'producer-restore'],
   ['--p08-16', 'generation', 'generation-restore'],
   ['--p08-15', 'revision', 'revision-restore'],
   ['--p08-14', 'visibility', 'visibility-restore'],
   ['--p08-13', 'durability', 'durable-restore'],
 ].find(([flag]) => process.argv.includes(flag));
+const clusterTest = [
+  ['--p08-18', 'failover'],
+  ['--p08-19', 'fencing'],
+].find(([flag]) => process.argv.includes(flag));
 const catchUpTest = process.argv.includes('--p08-12');
 const restoreTest = catchUpTest || process.argv.includes('--p08-11');
 
 function testFiles() {
+  if (process.argv.includes('--p08-23')) return ['verification/p08/packed.test.mjs'];
+  if (clusterTest) return [`verification/p08/${clusterTest[1]}.test.mjs`];
   if (twoServerTest) return [`verification/p08/${twoServerTest[1]}.test.mjs`];
   if (catchUpTest) return ['verification/p08/catchup.test.mjs'];
   if (restoreTest) return ['verification/p08/restore.test.mjs'];
@@ -53,7 +62,7 @@ async function startPostgres() {
     [
       'run',
       // The two-server tests restart the archive. Keep its data volume until cleanup.
-      ...(twoServerTest ? [] : ['--rm']),
+      ...(twoServerTest || clusterTest ? [] : ['--rm']),
       '--detach',
       '--publish',
       '127.0.0.1::5432',
@@ -161,15 +170,38 @@ async function testDurability() {
   });
 }
 
-if (twoServerTest) {
+if (clusterTest) {
+  const nodes = [];
+  for (let i = 0; i < 3; i++) nodes.push(await startPostgres());
+  console.log(
+    'Disposable PostgreSQL primary, standby and witness',
+    nodes.map((n) => n.container.slice(0, 12)).join(' '),
+  );
+  const clusterEnv = () => ({
+    ...process.env,
+    P08_CLUSTER: JSON.stringify(nodes.map(({ url }) => url)),
+  });
+  process.exitCode = await runTests(tests, clusterEnv());
+  if (process.exitCode === 0 && clusterTest[1] === 'failover') {
+    removePostgres(nodes[0].container);
+    nodes[0].url = null;
+    for (const node of nodes.slice(1)) {
+      docker(['kill', '--signal=KILL', node.container]);
+      docker(['start', node.container]);
+      node.url = await waitForPostgres(node.container, node.password);
+    }
+    console.log('Primary volume removed. Standby and witness restarted after SIGKILL.');
+    process.exitCode = await runTests(['verification/p08/failover-restore.test.mjs'], clusterEnv());
+  }
+} else if (twoServerTest) {
   process.exitCode = await testDurability();
 } else {
   // Never fall back to the application's DATABASE_URL.
   const env = { ...process.env };
-  if (restoreTest || !env.ACTIONS_TEST_DATABASE_URL) {
+  if (restoreTest || process.argv.includes('--p08-23') || !env.ACTIONS_TEST_DATABASE_URL) {
     console.log(
-      restoreTest
-        ? 'Restore tests use a disposable PostgreSQL 16 container regardless of the test URL.'
+      restoreTest || process.argv.includes('--p08-23')
+        ? 'Using a disposable PostgreSQL 16 container regardless of the test URL.'
         : 'ACTIONS_TEST_DATABASE_URL is unset. Starting a disposable PostgreSQL 16 container.',
     );
     const { container, url } = await startPostgres();

@@ -1,5 +1,5 @@
 import { ActionError } from '@nestarc/actions';
-import { authorize } from '../../examples/role-change.cjs';
+import { checkAuthority } from '../../examples/role-change.cjs';
 
 // Research policy for the role-change fixture only. The proposed action's
 // policyVersion is already fixed before the reviewer is known.
@@ -31,7 +31,7 @@ export async function installCandidate(db, strategy) {
 async function checkBinding(check, tx, strategy) {
   // The example checks current authority and locks the permission FOR SHARE
   // until the same transaction commits or rolls back.
-  const policy = await authorize(check, tx);
+  const policy = await checkAuthority(check, tx);
   if (!policy || !['approve', 'execute'].includes(check.phase)) return policy;
 
   const { tenantId } = check.actor;
