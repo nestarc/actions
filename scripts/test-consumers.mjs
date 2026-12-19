@@ -15,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareAdoption } from './prepare-adoption.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -229,6 +230,27 @@ try {
   assert.equal(archive.name, manifest.name);
   assert.equal(archive.version, manifest.version);
   assert.equal(archive.filename, `nestarc-actions-${manifest.version}.tgz`);
+  // Fail on a missing declaration or migration, or stale build output left in dist.
+  const expected = [
+    'package.json',
+    'LICENSE',
+    'README.md',
+    'CHANGELOG.md',
+    'sql/001-actions.sql',
+    'sql/002-expiry-index.sql',
+    'sql/002-expiry-index.down.sql',
+    'sql/003-approval-bindings.sql',
+  ];
+  for (const file of readdirSync(join(root, 'src'), { recursive: true })) {
+    if (!file.endsWith('.ts')) continue;
+    const stem = file.slice(0, -3).replaceAll('\\', '/');
+    expected.push('dist/' + stem + '.js', 'dist/' + stem + '.d.ts');
+  }
+  assert.deepEqual(
+    archive.files.map(({ path }) => path).sort(),
+    expected.sort(),
+    'Unexpected npm package contents',
+  );
   assert.doesNotMatch(archive.filename, /[/\\]/);
   if (candidates) {
     const files = readdirSync(candidates);
@@ -247,6 +269,10 @@ try {
     verify('nest12', archive, { all: true });
     if (values.recovery) {
       const { dir } = install('recovery', archive, { all: true });
+      execFileSync(process.execPath, ['--test', prepareAdoption(dir)], {
+        cwd: dir,
+        stdio: 'inherit',
+      });
       const example = join(root, 'examples', 'prisma');
       for (const file of ['prisma', 'tsconfig.json', 'src/store.ts', 'src/smoke.ts']) {
         cpSync(join(example, file), join(dir, file), { recursive: true });

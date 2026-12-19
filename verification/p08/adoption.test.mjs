@@ -35,6 +35,7 @@ test('P08-23 / deny unbound approvals, preserve revocations, and bind newly revi
   await legacy.decide(reviewer, revoked, 'revoke');
   const pending = await propose(legacy, 'pending');
   const service = await migrate();
+  await assert.rejects(db.backfill(unsafe), { code: '42501' });
   await assert.rejects(service.execute(actor, unsafe), { code: 'STALE_PLAN' });
   await assert.rejects(service.execute(actor, revoked), { code: 'APPROVAL_REQUIRED' });
   await service.decide(reviewer, unsafe, 'revoke');

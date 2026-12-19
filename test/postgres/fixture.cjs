@@ -110,6 +110,16 @@ async function fixture(t, { legacy = false } = {}) {
       (SELECT count(*)::int FROM nestarc_action_events WHERE state='executed') AS executions`);
     return rows[0];
   }
-  return { service, store, pool, owner, build, propose, approve, counts, schema };
+  // A negative control for attempts to infer an earlier approval from today's permission.
+  const backfill = (actionId) =>
+    store.transaction(actor.tenantId, false, ({ tx }) =>
+      tx.query(
+        `INSERT INTO nestarc_approval_bindings (tenant_id,action_id,approver_id,issuance_id)
+         SELECT tenant_id,$1,subject_id,approval_key::text FROM demo_permissions
+         WHERE tenant_id=$2 AND subject_type='approver' AND subject_id=$3`,
+        [actionId, actor.tenantId, reviewer.approverId],
+      ),
+    );
+  return { service, store, pool, owner, build, propose, approve, counts, schema, backfill };
 }
 module.exports = { fixture, runtimePool, testDatabaseUrl, actor, reviewer, input, name, sql };

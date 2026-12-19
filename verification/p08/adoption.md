@@ -3,13 +3,13 @@
 **A recorded approval is usable only under the same live permission
 issuance.** The [PostgreSQL helper](../../src/postgres/index.ts) and
 [migration 003](../../sql/003-approval-bindings.sql) are optional additions
-to the local Actions package. Existing policies that never invoke the helper
-keep the v1 behavior. The version number and published package are unchanged.
+in the Actions 0.2.0 candidate. Existing policies that never invoke the helper
+keep the v1 behavior.
 
 ## Host contract
 
-The [example](../../examples/role-change.cjs) authenticates a reviewer through
-the host policy, checks current permissions and locks the relevant rows
+The host authenticates the reviewer before calling Actions. The
+[example](../../examples/role-change.cjs) checks current permissions and locks the relevant rows
 `FOR SHARE` in the service's transaction. Its `authorize` function calls
 `bindApproval` in the approve and execute phases. The exported helper
 `checkAuthority` alone omits the continuity check. The research tests use
@@ -49,7 +49,9 @@ without the earlier host checks.
 3. As the migration owner, apply `@nestarc/actions/sql/003-approval-bindings.sql`
    after `001-actions.sql`. Grant the restricted runtime role
    `SELECT, INSERT` on `nestarc_approval_bindings`. The table has forced
-   tenant row security and one binding per tenant and action. Do not grant
+   tenant row security and one binding per tenant and action. The insert
+   policy locks the matching ledger row and requires it to be pending.
+   Do not grant
    the runtime role permission to replace or remove a binding.
 4. Enable the new policy on every writer before resuming. Never infer an
    old approval's issuance from current authority. Keep retained bindings
@@ -73,7 +75,8 @@ its SHA-512 integrity value in a temporary copy of the lockfile. It verifies
 module resolution in the isolated install. A disposable PostgreSQL 16
 server runs the [migration and concurrency tests](adoption.test.mjs).
 
-- A legacy approval failed closed. An approved and subsequently revoked
+- A legacy approval failed closed. The runtime role could not insert a
+  binding after approval, even within the right tenant. An approved and subsequently revoked
   action stayed blocked. A pending action gained a binding at review.
   A previously executed receipt replayed without any backfill.
 - An injected approval event failure rolled back the new binding. Another

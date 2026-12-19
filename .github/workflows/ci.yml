@@ -48,7 +48,9 @@ jobs:
           node-version-file: .nvmrc
       - run: npm ci --strict-peer-deps --ignore-scripts
       - run: npm run check
-      - name: Public Nestarc packages and PostgreSQL recovery
+      - name: Check approval continuity against the P08 model
+        run: npm run verify:p08
+      - name: Verify packed approval migration, public Nestarc packages and PostgreSQL recovery
         run: >-
           npm run test:consumers -- --published --recovery
           --pack-destination "$RUNNER_TEMP/actions-package"

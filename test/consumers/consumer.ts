@@ -9,7 +9,7 @@ import {
   type Invocation,
   type ReadAction,
 } from '@nestarc/actions';
-import { bindApproval, PostgresActionStore } from '@nestarc/actions/postgres';
+import { bindApproval, PostgresActionStore, type ApprovalBinding } from '@nestarc/actions/postgres';
 import { validateTenantId } from '@nestarc/api-keys';
 import { OutboxEvent, OutboxTenantAdminService } from '@nestarc/outbox';
 import { InMemoryRbacStorage, RbacModule, RbacService } from '@nestarc/rbac';
@@ -73,6 +73,15 @@ async function main() {
     assert.equal((await rbac.can({ tenantId, subject, permission })).allowed, true);
     assert.equal((await rbac.can({ tenantId: 'tenant-b', subject, permission })).allowed, false);
     const input = { reportId: 'report-1' };
+    const binding: ApprovalBinding = { issuanceId: 'permission-1', generationId: 'target-1' };
+    await assert.rejects(
+      bindApproval(
+        { actor, input, name: 'reports.get', permission, phase: 'read' },
+        { query: async () => assert.fail('Read checks cannot record approvals') },
+        binding,
+      ),
+      (error: unknown) => error instanceof ActionError && error.code === 'INVALID_STATE',
+    );
     const denied = (error: unknown) => error instanceof ActionError && error.code === 'FORBIDDEN';
     await assert.rejects(actions.read(actor, 'reports.get', input), denied);
 

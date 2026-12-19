@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## [0.2.0]
 
-- Add opt-in `bindApproval` to the PostgreSQL adapter and optional migration `003-approval-bindings.sql`. A host can persist the reviewer permission issuance and optional target generation at approval and require an exact match at execution.
+- Add opt-in `bindApproval` and the `ApprovalBinding` type to `@nestarc/actions/postgres`. A host can persist the reviewer permission issuance and optional target generation at approval and require an exact match at execution.
+- Add optional migration `003-approval-bindings.sql`. Its row security permits runtime insertion only for a pending action in the current tenant. Apply it after 001 and grant the runtime role `SELECT, INSERT` on the new table.
 - Update the role-change and Prisma examples to enforce issuance continuity. Existing unbound approvals need fresh intent when the policy is enabled. The v1 ledger and APIs for hosts that keep their current policies remain compatible.
+
+Drain older writers before cutover. Keep the binding history and suspend writes if rolling back to workers that ignore it. See the [upgrade guide](https://github.com/nestarc/actions/blob/v0.2.0/README.md#preserve-approval-continuity).
 
 ## [0.1.0]
 

@@ -34,7 +34,7 @@ npm cache, the command also works with `npm_config_offline=true`.
 The tests boot Nest, discover a decorated handler with an injected RBAC service,
 verify tenant-specific user access, require separate user and agent permissions and
 reject access outside the grant. They exercise API key tenant validation and Outbox event
-metadata, and resolve the PostgreSQL adapter and initial SQL migration from the archive.
+metadata, and resolve the PostgreSQL adapter and both the ledger and approval migrations from the archive.
 The NestJS 11 fixture also checks audit actor context, tenant context and in-memory duplicate claims.
 
 ## Verify published packages
@@ -57,6 +57,9 @@ checks each release's exact version, registry tarball URL and SHA-512 integrity,
 and rejects unrelated lockfile changes. It also checks the conditional retry
 API, tenant and actor isolation, and duplicate claims. CI adds `--recovery`
 to exercise the [database workflow](#run-the-recovery-workflow) on NestJS 11.
+The recovery consumer also runs the [P08-23 adoption tests](../../verification/p08/adoption.md)
+on the same installed tarball before it can become a release artifact.
+The pack check rejects missing migrations, missing emitted files and unexpected contents.
 This mode requires network access and cannot be combined with local archive options.
 
 ## Keep the verified Actions tarball

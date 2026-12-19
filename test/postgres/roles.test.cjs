@@ -129,6 +129,16 @@ for (const [label, query, code] of [
   });
 }
 
+test('a runtime writer cannot add a binding to an already approved legacy action', async (t) => {
+  const { build, backfill, service, propose, counts } = await fixture(t);
+  const { checkAuthority } = require('../../examples/role-change.cjs');
+  const { actionId } = await propose();
+  await build({ authorize: checkAuthority }).decide(reviewer, actionId, 'approve');
+  await assert.rejects(backfill(actionId), { code: '42501' });
+  await assert.rejects(service.execute(actor, actionId), { code: 'STALE_PLAN' });
+  assert.deepEqual(await counts(), none);
+});
+
 test('a revocation committed while execution is waiting prevents the change', async (t) => {
   const { service, approve, owner, counts, build } = await fixture(t);
   const id = await approve();

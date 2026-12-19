@@ -9,14 +9,22 @@ import type {
 import { ActionError } from '../errors';
 import { identifier } from '../validation';
 
+export interface ApprovalBinding {
+  /** Rotate on every loss and regrant of effective reviewer authority. */
+  readonly issuanceId: string;
+  /** For a reusable target ID, also bind this lifetime in the proposal's preview. */
+  readonly generationId?: string;
+}
+
 /**
- * Call inside the approval/execution policy after locking and checking live authority.
- * Both identifiers come from trusted host rows held until commit. Requires migration 003.
+ * Record the issuance on approve and require the same binding on execute.
+ * Call in both phases after checking and locking trusted host rows until commit.
+ * Missing or changed bindings throw STALE_PLAN. Requires migration 003.
  */
 export async function bindApproval(
   check: PolicyCheck,
   tx: ActionTransaction,
-  binding: { issuanceId: string; generationId?: string },
+  binding: ApprovalBinding,
 ): Promise<void> {
   if (check.phase !== 'approve' && check.phase !== 'execute')
     throw new ActionError('INVALID_STATE');
@@ -24,7 +32,7 @@ export async function bindApproval(
     identifier(check.actor.tenantId),
     identifier(check.actionId),
     identifier(check.approverId),
-    identifier(binding.issuanceId),
+    identifier(binding?.issuanceId),
     binding.generationId === undefined ? null : identifier(binding.generationId),
   ];
   if (check.phase === 'approve') {
