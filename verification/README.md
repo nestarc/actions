@@ -1,5 +1,11 @@
 # Actions verification
 
+**Verification policy (2026-12-20).** Nestarc has stopped adopting Rattle and AnTT.
+Use independent tests for new work. Preserve the P08 sources, proofs,
+counterexamples and run records. The original instructions below describe
+historical experiments. Replaying P08-3, P08-4 and P08-22
+still requires AnTT.
+
 - [P01–P07 evidence guide](approval-rules.md) maps each rule
   to the implementation, a PostgreSQL observation and any related AnTT claim.
 - [0.2.0 final report](releases/0.2.0.md) records the released artifact,
