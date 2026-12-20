@@ -6,6 +6,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { actor, input, name } from '../../test/postgres/fixture.cjs';
 import { reissue, setup, withdraw } from './postgres-helpers.mjs';
 import { instrument, measure } from './write-audit.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
+
+const observe = checkpoints('recovery');
 
 async function worker(ctx, mode, atBarrier) {
   const child = fork(
@@ -53,7 +56,7 @@ async function worker(ctx, mode, atBarrier) {
 
 // Observe the worker's own XID from a separate backend. Poll the database
 // for the required state instead of guessing how long COMMIT or cleanup takes.
-async function observe(ctx, { backend, staged }, outcome, activity) {
+async function waitForTransaction(ctx, { backend, staged }, outcome, activity) {
   const deadline = performance.now() + 5000;
   let row;
   do {
@@ -63,10 +66,11 @@ async function observe(ctx, { backend, staged }, outcome, activity) {
       [staged.xid, backend],
     );
     row = rows[0];
-    if (row.outcome === outcome && row.activity === activity) return;
+    if (row.outcome === outcome && row.activity === activity) return row;
     await delay(10);
   } while (performance.now() < deadline);
   assert.deepEqual(row, { outcome, activity });
+  return row;
 }
 
 async function interrupt(t, ctx, mode) {
@@ -85,7 +89,7 @@ async function interrupt(t, ctx, mode) {
       outbox: Number(mode !== 'role'),
       executions: Number(hasReceipt),
     });
-    await observe(
+    const transaction = await waitForTransaction(
       ctx,
       report,
       committed ? 'committed' : 'in progress',
@@ -97,9 +101,16 @@ async function interrupt(t, ctx, mode) {
     assert.equal(visible.state, committed ? 'executed' : 'approved');
     await ctx.check(ctx.original, visible);
     await measure(ctx, 1, committed ? backend : undefined);
+    observe(t.name + '/barrier', {
+      staged: staged.state,
+      outbox: staged.outbox,
+      executions: staged.executions,
+      transaction: transaction.outcome,
+      visible: visible.state,
+    });
   });
   const outcome = committed ? 'committed' : 'aborted';
-  await observe(ctx, first, outcome, null);
+  const transaction = await waitForTransaction(ctx, first, outcome, null);
   const stored = await ctx.service.get(actor, ctx.actionId);
   assert.deepEqual(stored, visible);
   if (committed) {
@@ -110,8 +121,15 @@ async function interrupt(t, ctx, mode) {
       result: input,
     });
   } else assert.deepEqual(stored, ctx.approved);
-  await ctx.check(ctx.original, stored);
+  const ledger = await ctx.check(ctx.original, stored);
   await measure(ctx, 1, committed ? first.backend : undefined);
+  observe(t.name + '/disconnect', {
+    transaction: transaction.outcome,
+    closed: transaction.activity === null,
+    visible: ledger.state,
+    outbox: ledger.outbox,
+    executions: ledger.executions,
+  });
   t.diagnostic(
     `worker=${first.workerPid} backend=${first.backend} XID ${first.staged.xid} ${outcome}, ` +
       (committed ? 'connection lost with 0 COMMIT completions' : 'SIGKILL'),
@@ -158,6 +176,12 @@ for (const mode of ['role', 'outbox', 'beforeCommit', 'lostAck']) {
         assert.deepEqual(await ctx.service.get(actor, ctx.actionId), stored);
         await ctx.check(live, stored);
         const audit = await measure(ctx, attempts, writer);
+        observe(t.name + '/retry-' + retry, {
+          calls: result.calls,
+          reply: result.error ?? result.receipt.state,
+          attempts: audit.attempts,
+          commits: audit.writers.length,
+        });
         t.diagnostic(
           `retry=${retry} worker=${result.workerPid} backend=${result.backend} handler=${result.calls} ` +
             `outcome=${result.error ?? (canWrite ? 'commit' : 'replay')} ` +
@@ -184,7 +208,12 @@ test('P08-6 / lostAck / replay still requires caller inspection rights', async (
   assert.equal(denied.receipt, undefined);
   assert.equal(denied.calls, 0);
   await ctx.check(ctx.original, first.stored);
-  await measure(ctx, 1, first.backend);
+  const before = await measure(ctx, 1, first.backend);
+  observe(t.name + '/denied', {
+    calls: denied.calls,
+    reply: denied.error,
+    commits: before.writers.length,
+  });
 
   await ctx.db.owner.query(
     `INSERT INTO demo_permissions (tenant_id, subject_type, subject_id, permission)
@@ -196,7 +225,12 @@ test('P08-6 / lostAck / replay still requires caller inspection rights', async (
   assert.equal(restored.calls, 0);
   assert.deepEqual(restored.receipt, first.stored);
   await ctx.check(ctx.original, first.stored);
-  await measure(ctx, 1, first.backend);
+  const after = await measure(ctx, 1, first.backend);
+  observe(t.name + '/restored', {
+    calls: restored.calls,
+    reply: restored.receipt.state,
+    commits: after.writers.length,
+  });
   t.diagnostic(
     `inspection denied on backend ${denied.backend}, restored on ${restored.backend}, handler calls=0, committed=1`,
   );

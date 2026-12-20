@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { catchUp } from './catchup.mjs';
 import { entries, onArchive } from './durable-archive.mjs';
 import { evidence, receiptReceiver } from './receipt-fixture.mjs';
 import { recoveryGate, restore } from './restore.mjs';
 import { confirm, installVisibility, stream } from './visibility.mjs';
 import { withReader } from './visibility-reader.mjs';
+
+const observe = checkpoints('visibility-restore');
 
 test('P08-14 recover every observed tuple from B alone', async (t) => {
   assert.equal(process.env.P08_ARCHIVE_URL, undefined);
@@ -25,14 +28,22 @@ test('P08-14 recover every observed tuple from B alone', async (t) => {
     await restore(pool, target.base, archive);
     const result = await catchUp(stage, recoveryGate(target), target, await entries(db, stream));
     assert.deepEqual(result, { applied: true, live: 48, retired: 0 });
+    observe('replay archive', {
+      applied: result.applied,
+      live: result.live,
+      retired: result.retired,
+    });
     return { info, base: target.base };
   });
   await installVisibility(pool);
   await withReader(pool, async (get) => {
     assert.deepEqual(await get('/history'), []);
     assert.equal(await get('/count'), 0);
-    assert.equal(await confirm(pool, base), 48);
-    assert.equal(await confirm(pool, base), 0);
+    const published = await confirm(pool, base);
+    assert.equal(published, 48);
+    const repeated = await confirm(pool, base);
+    assert.equal(repeated, 0);
+    observe('publish twice', { published, repeated });
     const list = await get('/history');
     assert.equal(await get('/count'), 48);
     assert.equal(list.length, 48);
@@ -47,6 +58,13 @@ test('P08-14 recover every observed tuple from B alone', async (t) => {
       [state.history, state.applied, state.receipts.length, state.inbox],
       [48, 48, 48, 48],
     );
+    observe('public and stored counts', {
+      public: list.length,
+      history: state.history,
+      applied: state.applied,
+      receipts: state.receipts.length,
+      inbox: state.inbox,
+    });
 
     // Read the private client trace only after independently rebuilding the
     // database and recording the complete new public response.
@@ -78,6 +96,14 @@ test('P08-14 recover every observed tuple from B alone', async (t) => {
     const missing = raw.filter((r) => !recovered.has(r.action_id));
     assert.equal(missing.length, 8);
     assert.ok(missing.every((r) => !seen.has(r.action_id)));
+    observe('compare recovered public reads', {
+      snapshots: observations.length,
+      sampled: liveReads.length > 0,
+      seen: seen.size,
+      recovered: recovered.size,
+      missingRaw: missing.length,
+      missingPublic: missing.filter((r) => seen.has(r.action_id)).length,
+    });
     t.diagnostic(
       `raw control=${raw.length}, missing=${missing.length}, public snapshots=${observations.length}, live reads=${liveReads.length}, tuple comparisons=${compared}`,
     );

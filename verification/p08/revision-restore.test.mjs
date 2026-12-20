@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { disconnect } from './catchup-faults.mjs';
 import { receiver } from './delivery.mjs';
 import { onArchive } from './durable-archive.mjs';
@@ -10,6 +11,8 @@ import { fold, readArchive, recover, snapshot } from './revision-archive.mjs';
 import { deliver } from './revision-inbox.mjs';
 import { withMembers } from './revision-reader.mjs';
 import { current, installState } from './revision-state.mjs';
+
+const observe = checkpoints('revision-restore');
 
 const lost = /Connection terminated unexpectedly/;
 
@@ -74,6 +77,7 @@ test('P08-15 recover confirmed revisions from the surviving archive', async (t) 
   const point = await readArchive();
   assert.equal(point.target.end, 20);
   assert.equal(point.decision.end, 18);
+  observe('prefix ends after restart', { archived: point.target.end, decided: point.decision.end });
   await t.test('reject a missing deletion, a version gap and a change after deletion', () => {
     const { archive, target, rows } = point;
     assert.deepEqual(fold(archive, target, [...rows].reverse().concat(rows)), point.prepared);
@@ -103,7 +107,9 @@ test('P08-15 recover confirmed revisions from the surviving archive', async (t) 
       lost,
     );
     await empty();
-    assert.deepEqual(await current(pool), []);
+    const aborted = await current(pool);
+    assert.deepEqual(aborted, []);
+    observe('aborted restore', aborted);
     let visible;
     await assert.rejects(
       recover(pool, (db) =>
@@ -117,6 +123,11 @@ test('P08-15 recover confirmed revisions from the surviving archive', async (t) 
     assert.equal(await recover(pool), 'duplicate');
     assert.deepEqual(await read(), visible);
     const heads = await current(pool, true);
+    observe('restore after lost reply', {
+      public: visible.length,
+      versions: heads.map((r) => r.version),
+      deleted: heads.filter((r) => r.role === null).map((r) => r.member_id),
+    });
     assert.deepEqual(
       heads.filter((r) => r.role === null).map((r) => [r.member_id, r.version]),
       [
@@ -145,6 +156,7 @@ test('P08-15 recover confirmed revisions from the surviving archive', async (t) 
       async (t) => {
         const control = await unsafeReplay(pool, point.archive);
         assert.deepEqual(control, { overwritten: 5, revived: 2 });
+        observe('unsafe replay', { overwritten: control.overwritten, revived: control.revived });
         t.diagnostic(`control overwritten=${control.overwritten} revived=${control.revived}`);
       },
     );
@@ -155,8 +167,9 @@ test('P08-15 recover confirmed revisions from the surviving archive', async (t) 
       ];
       const counts = { stale: 0, duplicate: 0, conflict: 0, retired: 0 };
       async function check(row, expected) {
-        assert.equal(await deliver(source, redelivery(row)), expected);
-        counts[expected]++;
+        const result = await deliver(source, redelivery(row));
+        assert.equal(result, expected);
+        counts[result]++;
         assert.deepEqual(await current(pool), point.prepared);
         assert.deepEqual(await current(pool, true), heads);
         assert.deepEqual(await read(), visible);
@@ -179,6 +192,7 @@ test('P08-15 recover confirmed revisions from the surviving archive', async (t) 
       );
       await check({ ...keep, role: 'admin' }, 'conflict');
       assert.deepEqual(counts, { stale: 21, duplicate: 7, conflict: 3, retired: 2 });
+      observe('guarded replay', counts);
       assert.deepEqual(
         await snapshot(pool, { archive: point.archive, manifest: point.target.base }),
         { target: point.target, rows: point.rows },

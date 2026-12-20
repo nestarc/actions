@@ -4,8 +4,11 @@ import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { pathToFileURL } from 'node:url';
 import { prepareAdoption } from '../../scripts/prepare-adoption.mjs';
+
+const observe = checkpoints('packed');
 
 // Use the exact Prisma example lock in a fresh consumer outside the repository.
 // Replace the workspace symlink with the tarball and its npm integrity value.
@@ -53,10 +56,24 @@ npm(dir, [
   '--no-fund',
 ]);
 console.log('Packed Actions', archive.integrity);
-await import(pathToFileURL(prepareAdoption(dir)).href);
+observe('pack', {
+  name: archive.name,
+  verificationFiles: archive.files.filter((f) => f.path.startsWith('verification/')).length,
+});
+const { observations } = await import(pathToFileURL(prepareAdoption(dir)).href);
 
 test('P08-23 / packed Actions, Prisma, Audit and Outbox share the approval transaction', () => {
+  for (const [op, value] of observations) observe(op, value);
   npm(dir, ['run', 'build']);
   cpSync(join(dir, 'dist'), join(dir, 'examples/prisma/dist'), { recursive: true });
-  execFileSync(process.execPath, ['examples/prisma/dist/smoke.js'], { cwd: dir, stdio: 'inherit' });
+  const report = execFileSync(process.execPath, ['examples/prisma/dist/smoke.js'], {
+    cwd: dir,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  process.stdout.write(report);
+  observe(
+    'Prisma smoke',
+    report.split('\n').find((line) => line.startsWith('Passed:')),
+  );
 });

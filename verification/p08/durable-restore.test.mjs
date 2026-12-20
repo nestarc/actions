@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { catchUp } from './catchup.mjs';
 import { redeliver } from './delivery-http.mjs';
 import { entries, onArchive } from './durable-archive.mjs';
 import { evidence, receiptReceiver } from './receipt-fixture.mjs';
 import { recoveryGate, restore } from './restore.mjs';
+
+const observe = checkpoints('durable-restore');
 
 test('P08-13 recover solely from restarted server B', async (t) => {
   assert.equal(process.env.P08_ARCHIVE_URL, undefined);
@@ -47,10 +50,15 @@ test('P08-13 recover solely from restarted server B', async (t) => {
   assert.equal(metadata.system_identifier, remote.system_identifier);
   assert.notEqual(metadata.started, remote.started);
   assert.deepEqual(new Set(recovered.keys()), new Set(observations.map((r) => r.stream)));
+  observe('restarted archive', {
+    streams: recovered.size,
+    restarted: metadata.started !== remote.started,
+  });
   let confirmed = 0,
     protectedCount = 0,
     unconfirmed = 0;
-  for (const [stream, { stage, gate, keys, state }] of recovered) {
+  for (const stream of [...recovered.keys()].sort()) {
+    const { stage, gate, keys, state } = recovered.get(stream);
     const trace = observations.filter((r) => r.stream === stream);
     const ack = new Set(
       trace.filter((r) => r.response === 204).map((r) => r.message.payload.actionId),
@@ -92,6 +100,14 @@ test('P08-13 recover solely from restarted server B', async (t) => {
     assert.equal(next.receipt.kind, 'accepted');
     assert.equal(same.writes + next.writes, 0);
     assert.deepEqual(await evidence(stage.pool), { ...state, inbox: state.inbox + 1 });
+    observe(stream + '/recovered and retried', {
+      acknowledged: ack.size,
+      recovered: keys.size,
+      missing: missing.length,
+      unknown: unknown.length,
+      retries: [same.receipt.kind, next.receipt.kind],
+      writes: same.writes + next.writes,
+    });
     t.diagnostic(
       `${stream}: observed 204=${ack.size}, recovered=${keys.size}, missing=${missing.length}, recovered without ACK=${unknown.length}`,
     );
@@ -100,5 +116,6 @@ test('P08-13 recover solely from restarted server B', async (t) => {
     { confirmed, protectedCount, unconfirmed },
     { confirmed: 105, protectedCount: 106, unconfirmed: 1 },
   );
+  observe('protected totals', { confirmed, protectedCount, unconfirmed });
   t.diagnostic('protected: observed 204=105, recovered=106, missing=0, recovered without ACK=1');
 });

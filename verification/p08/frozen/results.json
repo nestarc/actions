@@ -1,0 +1,135 @@
+{
+  "date": "2026-12-20",
+  "base": "b2308bef0c63737e54590bb1e226a500a2b2d925",
+  "command": "npm run verify:p08:all",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "24.23.0",
+    "npm": "11.21.3",
+    "actions": "0.2.0",
+    "nestjs": "11.2.8",
+    "postgres": "16.16",
+    "pg": "8.23.1",
+    "outbox": "0.5.0",
+    "inbox": "0.2.0",
+    "prisma": "7.10.1"
+  },
+  "checks": {
+    "checkoutPassed": 765,
+    "withoutProofDirectoriesPassed": 765,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "todo": 0,
+    "identicalObservationFiles": 33,
+    "pairedRows": 341,
+    "implementationObservations": 3584,
+    "modelObservations": 114,
+    "formalProofsRun": false,
+    "repeatStages": [1, 2, 3, 22],
+    "repeatObservationFilesMatchedPerRun": 4
+  },
+  "packageChecks": {
+    "unitPassed": 14,
+    "postgresPassed": 42,
+    "packedConsumers": ["nest11 / Outbox 0.4.1", "nest11 / Outbox 0.4.2", "nest12 / Outbox 0.4.2"],
+    "typecheck": "passed",
+    "format": "passed"
+  },
+  "manifestSHA256": "a8a031ccb91afa4527b625ad25e908f955faddf25efcf76da7ff13f7474a4b91",
+  "historicalApprovalArraySHA256": "79b42e1d3141e0ec4af7abf3dc9f6378a1cc3117dc45b2d65d0159f82bcbd385",
+  "groups": [
+    {
+      "stage": "baseline",
+      "rows": 47,
+      "observations": 244,
+      "inputsSHA256": "3d0de2a70e94a82b744e58c768063af07e71e07d5530e4e108f2bc19775ce5fe",
+      "expectedSHA256": "a03754f2f03454af9664220b367db95f5f0fe96644993b9b82bd7c6c91514b60",
+      "observedSHA256": ["a03754f2f03454af9664220b367db95f5f0fe96644993b9b82bd7c6c91514b60"]
+    },
+    {
+      "stage": "concurrency",
+      "rows": 6,
+      "observations": 30,
+      "inputsSHA256": "99b6e6259695454b7dc83e28060b481ef4851a979f7a5a24ec70b2d59ff3061f",
+      "expectedSHA256": "ba72a84d8945e40ffc4c91347dd02d40ee134a311f256952cc0fac45bda1f68a",
+      "observedSHA256": ["ba72a84d8945e40ffc4c91347dd02d40ee134a311f256952cc0fac45bda1f68a"]
+    },
+    {
+      "stage": "continuity",
+      "rows": 11,
+      "observations": 42,
+      "inputsSHA256": "2c0cc6281d84098ac2f1ec8499e4b0012f85413de42fd2fa2f8b8d032b75fc14",
+      "expectedSHA256": "5b8656b12fd1f832981290798c325f6e96e929ac8a3e2f0835f325203c0c4d89",
+      "observedSHA256": ["5b8656b12fd1f832981290798c325f6e96e929ac8a3e2f0835f325203c0c4d89"]
+    },
+    {
+      "stage": "approval",
+      "rows": 232,
+      "observations": 1333,
+      "inputsSHA256": "f25a94193773dc960cec060f9050799461eb5c3a488b7ee3ee341b6588a988ea",
+      "expectedSHA256": "0f854afcf518b1665ea31ff69b5b0596596683a82dead351a261977caea8de62",
+      "observedSHA256": [
+        "0f854afcf518b1665ea31ff69b5b0596596683a82dead351a261977caea8de62",
+        "0f854afcf518b1665ea31ff69b5b0596596683a82dead351a261977caea8de62"
+      ]
+    },
+    {
+      "stage": "legacy",
+      "rows": 1,
+      "observations": 2,
+      "inputsSHA256": "439d619fdfa693bdb9b84214ff698da9ac8f9efc278d3dd2877bc98ebeffda37",
+      "expectedSHA256": "27b4444243de436207ac241abebd2e292246b9cfecce257c556405d3b032457a",
+      "observedSHA256": ["27b4444243de436207ac241abebd2e292246b9cfecce257c556405d3b032457a"]
+    },
+    {
+      "stage": "requests",
+      "rows": 4,
+      "observations": 200,
+      "inputsSHA256": "42d185fa242024dc8b6e6667beb8327ee8acedbed7430b6d9b98cc76c05205de",
+      "expectedSHA256": "2e5225eec01729b05ad4a8407c19fcb29ac00c2e118b886e7554e0095b5571c3",
+      "observedSHA256": ["2e5225eec01729b05ad4a8407c19fcb29ac00c2e118b886e7554e0095b5571c3"]
+    },
+    {
+      "stage": "receipts",
+      "rows": 4,
+      "observations": 140,
+      "inputsSHA256": "5392269bac6437eb49ec0be4bb68159b92d0ddcd0eb4bfed491b94db9c2a815f",
+      "expectedSHA256": "bfbf71766ba6dd564c3a172a56f9897a4820a33bdea60c7f3e09d2e4edfe367b",
+      "observedSHA256": ["bfbf71766ba6dd564c3a172a56f9897a4820a33bdea60c7f3e09d2e4edfe367b"]
+    },
+    {
+      "stage": "archive",
+      "rows": 8,
+      "observations": 115,
+      "inputsSHA256": "8a2d68175ea6ea646a27898f29597397b38c7f8b590a6647c01197953bef3359",
+      "expectedSHA256": "c38b37cc4aa7d390c43e21138a9c115238b7207f365b9b6bc08f764339a5521b",
+      "observedSHA256": ["c38b37cc4aa7d390c43e21138a9c115238b7207f365b9b6bc08f764339a5521b"]
+    },
+    {
+      "stage": "producer",
+      "rows": 9,
+      "observations": 151,
+      "inputsSHA256": "d01720e3b8cf723b6058a548a9c0c57d17a9f22f40b68a6312bf8d2972b36938",
+      "expectedSHA256": "491747322538dbaf92d32c656e9274fce962fb95e173efbda3ac6bb137e32f15",
+      "observedSHA256": ["491747322538dbaf92d32c656e9274fce962fb95e173efbda3ac6bb137e32f15"]
+    },
+    {
+      "stage": "lifecycle",
+      "rows": 18,
+      "observations": 72,
+      "inputsSHA256": "7be5177e1a2b2540cab33470077e4b434d36048a7de34d5c565e1e44b44de3d4",
+      "expectedSHA256": "ab9c407890733a2efa7d078814b0ae55cbbbe6b491cc96c3b4e8e5b067450805",
+      "observedSHA256": ["ab9c407890733a2efa7d078814b0ae55cbbbe6b491cc96c3b4e8e5b067450805"]
+    },
+    {
+      "stage": "adoption",
+      "rows": 1,
+      "observations": 36,
+      "inputsSHA256": "6961ef84f23390269437f70d790dece65483cd926963f6a787cd5aa7b6e21911",
+      "expectedSHA256": "e28d8b6f76ded0fe2b0cf8995dca4ba4735f8170c54b7a16db0ee19a74855980",
+      "observedSHA256": ["e28d8b6f76ded0fe2b0cf8995dca4ba4735f8170c54b7a16db0ee19a74855980"]
+    }
+  ]
+}

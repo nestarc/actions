@@ -6,6 +6,9 @@ import { actor, input } from '../../test/postgres/fixture.cjs';
 import { buildCandidate } from './candidate.mjs';
 import { instrument, measure } from './write-audit.mjs';
 import { reissue, setup, waitForBlock, withdraw, withGate } from './postgres-helpers.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
+
+const observe = checkpoints('workers');
 
 async function abortFirstWrite({ owner }) {
   await owner.query(`
@@ -47,6 +50,7 @@ async function queue(t, db, n, gate, expectedLeader) {
       }
       if (reached.size === n) {
         if (expectedLeader !== undefined) assert.equal(leader, expectedLeader);
+        observe(t.name + '/queue-' + n, { waiting: reached.size, heads: heads.length });
         t.diagnostic(`workers=${n} gate=${gate} head=${leader} PIDs=[${[...reached]}]`);
         return { leader, workers: reached };
       }
@@ -115,8 +119,36 @@ async function verify(t, ctx, batch, live, { attempts, writer, failed = false, f
   assert.deepEqual(await ctx.service.get(actor, ctx.actionId), receipt);
   if (writer) assert.deepEqual(await ctx.execute(), receipt);
   else await assert.rejects(ctx.execute(), { code: 'STALE_PLAN' });
-  await ctx.check(live, receipt);
+  const ledger = await ctx.check(live, receipt);
   const audit = await measure(ctx, attempts, writer);
+  const receipts = results.filter((r) => r.status === 'fulfilled').length;
+  const stale = results.filter((r) => r.reason?.code === 'STALE_PLAN').length;
+  const aborted = results.filter((r) => r.reason?.code === '23514').length;
+  const commits = audit.writers.length;
+  if (batch.racing) {
+    // Either side may win. Preserve the single in-flight old-row exception.
+    const n = batch.workers.size;
+    const workerWon = receipts === n && audit.attempts === 1 && commits === 1;
+    const changeWon =
+      stale + denials === n && denials <= 1 && audit.attempts === 0 && commits === 0;
+    observe(t.name + '/retry', {
+      settled: results.length,
+      allowedOrder: workerWon || changeWon,
+      consistent: [ledger.changes, ledger.executions, ledger.outbox].every(
+        (count) => count === commits,
+      ),
+    });
+  } else {
+    observe(t.name + '/retry', {
+      receipts,
+      forbidden: denials,
+      stale,
+      aborted,
+      attempts: audit.attempts,
+      commits,
+      outbox: ledger.outbox,
+    });
+  }
   t.diagnostic(
     `attempts=${audit.attempts} committed=${audit.writers.length} writer=${audit.writers[0] ?? 'none'} ` +
       `receipts=${writer ? remaining.length : 0} forbidden=${denials} stale=${writer ? 0 : remaining.length - denials} aborted=${Number(failed)}`,
@@ -257,7 +289,7 @@ async function race(t, ctx, n) {
       await ctx.check(original);
       await measure(ctx, 0);
       await Promise.all([gate.query('COMMIT'), withdraw(change, original)]);
-      return { results, ...queued };
+      return { results, ...queued, racing: true };
     });
     const live = await reissue(change, original);
     await change.query('COMMIT');

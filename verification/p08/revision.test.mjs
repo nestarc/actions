@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { offline, setupArchive } from './archive-fixture.mjs';
 import { disconnect } from './catchup-faults.mjs';
 import { receiver } from './delivery.mjs';
@@ -18,6 +19,8 @@ import { deliver, race } from './revision-inbox.mjs';
 import { ids, withMembers } from './revision-reader.mjs';
 import { revisionSender } from './revision-sender.mjs';
 import { current, installState } from './revision-state.mjs';
+
+const observe = checkpoints('revision');
 
 const lost = /Connection terminated unexpectedly/;
 const offlineError = { code: '55000' };
@@ -71,7 +74,13 @@ test('P08-15 publish successive member revisions and terminal deletions', async 
         heads.filter((r) => r.role !== null).map((r) => ({ ...r, state: 'CONFIRMED' })),
         label,
       );
-      assert.deepEqual(await current(pool, true), heads, label);
+      const published = await current(pool, true);
+      assert.deepEqual(published, heads, label);
+      observe(label, {
+        public: list.length,
+        versions: published.map((r) => r.version),
+        deleted: published.filter((r) => r.role === null).map((r) => r.member_id),
+      });
       observations.push({ label, list });
       t.diagnostic(
         `${label} visible=${list.length} versions=${heads.map((r) => r.version + (r.role === null ? 'D' : '')).join(',')}`,
@@ -189,6 +198,7 @@ test('P08-15 publish successive member revisions and terminal deletions', async 
           },
         });
         assert.equal(result, 'stale');
+        observe('delayed publication result', result);
         assert.equal(await expose(pool), 'duplicate');
         await probe('late publisher', 3, final);
       },
@@ -216,6 +226,11 @@ test('P08-15 publish successive member revisions and terminal deletions', async 
         await apply(await next('local-delete', null));
         const local = await copy();
         assert.equal(local.target.end, 22);
+        observe('prefix ends at source loss', {
+          local: local.target.end,
+          archived: point.target.end,
+          decided: point.decision.end,
+        });
         t.diagnostic(`local=${local.target.end} base=${ids.length} revisions=${messages.size}`);
         await assert.rejects(replicate(local), offlineError);
         await probe('last read', 3, final);

@@ -4,14 +4,14 @@ import { actor, fixture, input, name, reviewer } from '../../test/postgres/fixtu
 import { installGenerations } from './generation-state.mjs';
 import { captureRevisions, current } from './revision-state.mjs';
 
-export async function legacyMessages(t) {
+export async function legacyMessages(t, observe) {
   const { owner, service } = await fixture(t);
   await installGenerations(owner);
   await captureRevisions(owner);
   await owner.query('CREATE TABLE quarantine (body jsonb PRIMARY KEY)');
 
   // The receiver can park a rejected body but never fill in missing authority.
-  async function receive(body, expected) {
+  async function receive(op, body, expected) {
     const { rows } = await owner.query(
       `
       WITH delivery AS MATERIALIZED (SELECT apply_revision($1::jsonb) AS outcome),
@@ -23,6 +23,7 @@ export async function legacyMessages(t) {
       [body],
     );
     assert.deepEqual(rows, [{ outcome: expected }]);
+    observe(op, rows[0].outcome);
   }
 
   const {
@@ -43,16 +44,29 @@ export async function legacyMessages(t) {
   const replacement = create(migrated.generation_id);
 
   for (const head of [migrated, replacement]) {
-    await receive(head, 'applied');
+    const phase = head === migrated ? 'migration' : 'replacement';
+    await receive(phase + '/create', head, 'applied');
     // The legacy promotion has exactly the next version in both lifetimes.
     const partial = { ...old, previous_generation_id: head.previous_generation_id };
-    await receive(old, 'invalid');
-    await receive({ ...partial, generation_id: head.generation_id }, 'invalid');
-    await receive({ ...partial, grant_id: head.grant_id }, 'invalid');
-    await receive({ ...partial, generation_id: null, grant_id: null }, 'invalid');
+    await receive(phase + '/unbound', old, 'invalid');
+    await receive(
+      phase + '/generation only',
+      { ...partial, generation_id: head.generation_id },
+      'invalid',
+    );
+    await receive(phase + '/grant only', { ...partial, grant_id: head.grant_id }, 'invalid');
+    await receive(
+      phase + '/null keys',
+      { ...partial, generation_id: null, grant_id: null },
+      'invalid',
+    );
     assert.deepEqual(await current(owner), [head]);
     if (head === migrated) {
-      await receive({ ...head, version: 2, role: null, action_id: randomUUID() }, 'applied');
+      await receive(
+        'migration/retire',
+        { ...head, version: 2, role: null, action_id: randomUUID() },
+        'applied',
+      );
     }
   }
   assert.equal((await owner.query('SELECT * FROM changes')).rowCount, 3);
@@ -72,9 +86,9 @@ export async function legacyMessages(t) {
   assert.equal(receipt.state, 'executed');
   assert.deepEqual(receipt.result, input);
   const fresh = { ...replacement, version: 2, role: receipt.result.role, action_id: actionId };
-  await receive(fresh, 'applied');
-  await receive(fresh, 'duplicate');
-  await receive(old, 'invalid');
+  await receive('new promotion', fresh, 'applied');
+  await receive('promotion retry', fresh, 'duplicate');
+  await receive('late legacy promotion', old, 'invalid');
   assert.deepEqual(await current(owner), [fresh]);
   const parked = await owner.query('SELECT body FROM quarantine');
   assert.equal(parked.rowCount, 7);
@@ -82,6 +96,7 @@ export async function legacyMessages(t) {
   const journal = await owner.query('SELECT event FROM changes ORDER BY seq');
   assert.equal(journal.rowCount, 4);
   assert.deepEqual(journal.rows[3].event, fresh);
+  observe('after quarantine', { parked: parked.rowCount, changes: journal.rowCount });
   t.diagnostic(
     'Unbound deliveries rejected=9, distinct quarantined bodies=7, new approved promotion applied once',
   );

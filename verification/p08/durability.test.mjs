@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { offline, setupArchive } from './archive-fixture.mjs';
 import { batchSender } from './batch-sender.mjs';
@@ -19,6 +20,8 @@ import { capture, digest } from './journal.mjs';
 import { receiptReceiver, evidence } from './receipt-fixture.mjs';
 import { checkpoint } from './restore.mjs';
 
+const observe = checkpoints('durability');
+
 const observations = [];
 
 async function setup(t, stream) {
@@ -32,11 +35,19 @@ async function setup(t, stream) {
 async function attempt(stream, outbox, receiver, mode = 'ack') {
   const result = await deliver(outbox, receiver, mode);
   observations.push({ stream, message: result.message, response: result.response });
+  observe(stream + '/' + mode, {
+    response: result.response,
+    writes: result.writes,
+    reason: result.reason ?? null,
+  });
   return result;
 }
 
 async function count(stream) {
-  return onArchive(async (db) => (await entries(db, stream)).length);
+  const end = await onArchive(async (db) => (await entries(db, stream)).length);
+  const calls = observations.filter((r) => r.stream === stream).length;
+  observe(stream + '/archive after ' + calls, end);
+  return end;
 }
 
 async function blockedBy(db) {
@@ -74,6 +85,7 @@ test('P08-13 record caller-visible responses before losing A', async (t) => {
         }
       });
       await outbox.check();
+      observe(stream + '/completed batch', n);
       if (localOnly) {
         assert.equal(await count(stream), 3);
         t.diagnostic('local HTTP 204=5, archive end=3, unreplicated tail=2');
@@ -142,8 +154,11 @@ test('P08-13 record caller-visible responses before losing A', async (t) => {
         try {
           const pid = await blockedBy(db);
           assert.equal(settled, false);
-          assert.equal((await evidence(source.pool)).applied, 1);
-          assert.equal((await entries(db, stream)).length, 0);
+          const applied = (await evidence(source.pool)).applied;
+          const archived = (await entries(db, stream)).length;
+          assert.equal(applied, 1);
+          assert.equal(archived, 0);
+          observe(stream + '/blocked', { settled, applied, archived });
           t.diagnostic(
             `archive publisher ${pid} blocked on ${db.processID}, local=1 archive=0 HTTP pending`,
           );

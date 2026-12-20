@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { receiver, sender } from './delivery.mjs';
 import { deliver, redeliver } from './delivery-http.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
+
+const observe = checkpoints('retention');
 
 const day = 86_400_000;
 const week = 7 * day;
@@ -116,8 +119,9 @@ async function cleanup(inbox, original, age, payloadWindow, receiptWindow) {
     removed = result.rowCount;
     assert.deepEqual(result.rows, elapsed > receiptWindow ? [{ id: original.id }] : []);
   }
-  assert.deepEqual(await receipts(pool), removed ? [] : [retained]);
-  return { elapsed, purged, removed, retained: removed ? null : retained };
+  const remaining = await receipts(pool);
+  assert.deepEqual(remaining, removed ? [] : [retained]);
+  return { elapsed, purged, removed, retained: remaining[0] ?? null };
 }
 
 function checkExecution(result, priorId) {
@@ -160,6 +164,11 @@ async function begin(t, mode) {
   assert.deepEqual(original.payload, payload);
   assert.equal(original.payload_purged, false);
   assert.match(original.fingerprint, /^[a-f0-9]{64}$/);
+  observe(t.name + '/first', {
+    kind: first.receipt.kind,
+    status: initial.status,
+    writes: first.writes,
+  });
   return { outbox, inbox, first, initial, original, effect };
 }
 
@@ -194,6 +203,7 @@ for (const [name, age, payloadWindow, receiptWindow, expected] of cases) {
     );
     assert.equal(!retained ? 'deleted' : retained.cleared ? 'fingerprint' : 'full', expected);
     assert.deepEqual(await history(pool), [effect]);
+    observe(name + '/cleanup', { purged, removed, cleared: retained?.cleared ?? null });
     t.diagnostic(`age=${elapsed}ms, purged=${purged}, deleted=${removed}, remaining=${expected}`);
 
     let retries = 1;
@@ -205,6 +215,7 @@ for (const [name, age, payloadWindow, receiptWindow, expected] of cases) {
       await outbox.check('PENDING', ++retries, changed.error);
       assert.deepEqual(await receipts(pool), [retained]);
       assert.deepEqual(await history(pool), [effect]);
+      observe(name + '/changed', { conflict: changed.conflict, writes: changed.writes });
       t.diagnostic('HTTP 409, IDENTITY_CONFLICT after payload cleanup');
     }
 
@@ -220,12 +231,19 @@ for (const [name, age, payloadWindow, receiptWindow, expected] of cases) {
       assert.deepEqual(after, [retained]);
       assert.deepEqual(effects, [effect]);
     }
+    observe(name + '/late', {
+      kind: late.receipt.kind,
+      writes: late.writes,
+      original: current.id === initial.id,
+      effects: effects.length,
+    });
     const last = await deliver(outbox, inbox, 'ack');
     checkExecution(last, current.id);
     await outbox.replay();
     await outbox.check('SENT', retries, late.error);
     assert.deepEqual(await receipts(pool), after);
     assert.deepEqual(await history(pool), effects);
+    observe(name + '/ack', { kind: last.receipt.kind, writes: last.writes, retries });
     t.diagnostic(
       `late=${late.receipt.kind}, Inbox ${initial.id} → ${current.id}, ` +
         `writers=${effects.map((e) => e.writer).join(',')}, committed=${effects.length}, final=duplicate`,
@@ -243,23 +261,39 @@ test('redeliver the archived HTTP message after SENT, across both cleanup stages
   const day8 = await cleanup(inbox, original, 8 * day, week, month);
   assert.equal(day8.purged, 1);
   assert.equal(day8.removed, 0);
-  checkExecution(await redeliver(inbox, archived), initial.id);
+  const firstRetry = await redeliver(inbox, archived);
+  checkExecution(firstRetry, initial.id);
   assert.deepEqual(await receipts(inbox.pool), [day8.retained]);
   assert.deepEqual(await history(inbox.pool), [effect]);
+  observe(t.name + '/day-8', {
+    purged: day8.purged,
+    removed: day8.removed,
+    kind: firstRetry.receipt.kind,
+    writes: firstRetry.writes,
+  });
 
   const day31 = await cleanup(inbox, day8.retained, 31 * day, week, month);
   assert.equal(day31.purged, 0);
   assert.equal(day31.removed, 1);
   assert.deepEqual(await history(inbox.pool), [effect]);
-  const replacement = checkExecution(await redeliver(inbox, archived), null);
+  const secondRetry = await redeliver(inbox, archived);
+  const replacement = checkExecution(secondRetry, null);
   const after = await receipts(inbox.pool);
   const effects = await history(inbox.pool);
   checkReplacement(original, effect, replacement, after, effects);
-  checkExecution(await redeliver(inbox, archived), replacement.id);
+  observe(t.name + '/day-31', {
+    purged: day31.purged,
+    removed: day31.removed,
+    kind: secondRetry.receipt.kind,
+    effects: effects.length,
+  });
+  const last = await redeliver(inbox, archived);
+  checkExecution(last, replacement.id);
   assert.deepEqual(await receipts(inbox.pool), after);
   assert.deepEqual(await history(inbox.pool), effects);
   await outbox.replay();
   await outbox.check('SENT', 0);
+  observe(t.name + '/final', { kind: last.receipt.kind, writes: last.writes, extra });
   t.diagnostic(
     `archive, Outbox SENT retries=0, day 8 duplicate, day 31 accepted, ` +
       `writers=${initial.writer},${replacement.writer}, committed=2, final=duplicate`,

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { receiver, sender } from './delivery.mjs';
 import { deliver } from './delivery-http.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
+
+const observe = checkpoints('delivery');
 
 function checkHistory(row, message, attempts) {
   assert.deepEqual(row, {
@@ -37,10 +40,13 @@ for (const [name, steps] of cases) {
     let lastError = null;
     let inboxId;
     let completed;
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
+      const op = name + '/' + (i + 1) + '-' + step;
       if (step === 'reissue') {
         await outbox.reissuePermission();
         await outbox.replay();
+        const rows = await inbox.snapshot();
+        observe(op, { receipts: rows.length, commits: rows.filter((row) => row.writer).length });
         continue;
       }
       const result = await deliver(outbox, inbox, step);
@@ -55,6 +61,7 @@ for (const [name, steps] of cases) {
         assert.equal(result.conflict, 'IDENTITY_CONFLICT');
         assert.equal(writes, 0);
         assert.deepEqual(await inbox.snapshot(), [completed]);
+        observe(op, { response, conflict: result.conflict, writes });
         t.diagnostic(`HTTP ${response}, IDENTITY_CONFLICT, Outbox ${state}`);
         continue;
       }
@@ -96,6 +103,15 @@ for (const [name, steps] of cases) {
           `, writer XID=${row.writer}`,
       );
       assert.deepEqual(await inbox.snapshot(), rows);
+      observe(op, {
+        response,
+        copies: result.copies,
+        kind: receipt.kind,
+        status: row.status,
+        claims,
+        writes,
+        commits: rows.filter((entry) => entry.writer).length,
+      });
       if (step === 'drop') await outbox.replay();
     }
     let extra = 0;
@@ -103,5 +119,6 @@ for (const [name, steps] of cases) {
     assert.equal(extra, 0);
     await outbox.replay();
     await outbox.check('SENT', retries, lastError);
+    observe(name + '/final-poll', { retries, extra });
   });
 }

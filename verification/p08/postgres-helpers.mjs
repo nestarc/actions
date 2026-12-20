@@ -6,6 +6,16 @@ import { installCandidate } from './candidate.mjs';
 const permission = [actor.tenantId, reviewer.approverId, 'members.approveRole'];
 const scope = "tenant_id=$1 AND subject_type='approver' AND subject_id=$2 AND permission=$3";
 
+// An error-shaped fulfillment must never count as a rejected operation.
+export async function rejection(task) {
+  let reason;
+  await assert.rejects(task, (error) => {
+    reason = error;
+    return true;
+  });
+  return reason;
+}
+
 export async function withdraw(client, original, example = false) {
   const { rows } = await client.query(
     `DELETE FROM demo_permissions WHERE ${scope}

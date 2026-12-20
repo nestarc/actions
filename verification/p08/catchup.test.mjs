@@ -9,7 +9,9 @@ import { redeliver } from './delivery-http.mjs';
 import { capture, journal, seal } from './journal.mjs';
 import { evidence, receiptReceiver } from './receipt-fixture.mjs';
 import { checkpoint, contents, recoveryGate, restore } from './restore.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
 
+const observe = checkpoints('catchup');
 const id = (m) => m.payload.actionId;
 const replace = (m) => ({ ...m, messageId: randomUUID() });
 
@@ -23,7 +25,11 @@ async function loadBase(t, base) {
 
 // This oracle uses the original deliveries and deletion requests. The recovery
 // code only receives the base, the trusted digests and durable journal records.
-async function checkRows(pool, messages, deleted, inserts, extra = 0) {
+function counts({ applied, history, receipts, inbox }) {
+  return { applied, history, receipts: receipts.length, inbox };
+}
+
+async function checkRows(op, pool, messages, deleted, inserts, extra = 0) {
   const [state, history, payloads] = await Promise.all([
     evidence(pool),
     pool.query('SELECT action_id, tenant_id, member_id, role, message_id FROM member_history'),
@@ -48,6 +54,7 @@ async function checkRows(pool, messages, deleted, inserts, extra = 0) {
     new Set(payloads.rows.map((r) => r.action_id)),
     new Set(expected.map((r) => r.action_id)),
   );
+  observe(op, counts(state));
 }
 
 test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
@@ -77,7 +84,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
       await capture(pool);
       await sender.send(100, publish);
       assert.equal(messages.length, 102);
-      await checkRows(pool, messages, deleted, 102);
+      await checkRows('source/commits', pool, messages, deleted, 102);
       await archive.copy(pool);
       assert.equal((await archive.read()).length, 100);
 
@@ -89,7 +96,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
         assert.equal(replacement.receipt.kind, 'accepted');
         assert.equal(same.writes + replacement.writes, 0);
       }
-      await checkRows(pool, messages, deleted, 102, 3);
+      await checkRows('source/copies', pool, messages, deleted, 102, 3);
 
       // Delete one member of the base and every fifth post-backup history row.
       deleted.add(id(messages[0]));
@@ -104,7 +111,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
       );
       assert.equal(removed.rowCount, 23);
       assert.deepEqual(new Set(removed.rows.map((row) => row.action_id)), deleted);
-      await checkRows(pool, messages, deleted, 102, 1);
+      await checkRows('source/retire', pool, messages, deleted, 102, 1);
       target = await seal(pool, base.manifest);
       assert.equal(target.end, 124);
       await archive.copy(pool);
@@ -117,6 +124,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
   await sender.check();
   const events = await archive.read();
   assert.equal(events.length, 124);
+  observe('source/journal', { end: target.end, entries: events.length, retired: deleted.size });
 
   await t.test(
     'a normal restore plus Outbox polling misses 100 effects and one retirement',
@@ -127,7 +135,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
       ]);
       assert.equal(remaining.rowCount, 0);
       await sender.check();
-      await checkRows(stage.pool, messages.slice(0, 2), new Set(), 2);
+      await checkRows('control/base-only', stage.pool, messages.slice(0, 2), new Set(), 2);
       assert.ok(deleted.has(id(messages[0])));
       const gate = recoveryGate(target);
       assert.deepEqual(await redeliver(gate, messages[2], 503), { unavailable: true });
@@ -141,12 +149,14 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
       const stage = await loadBase(t, base);
       const gate = recoveryGate(target);
       const copies = [...events].reverse().flatMap((e) => [e, e]);
-      assert.deepEqual(await catchUp(stage, gate, target, copies), {
+      const result = await catchUp(stage, gate, target, copies);
+      assert.deepEqual(result, {
         applied: true,
         live: 80,
         retired: 21,
       });
-      await checkRows(stage.pool, messages, deleted, 82, 1);
+      observe('reverse/restore', result);
+      await checkRows('reverse/recovered', stage.pool, messages, deleted, 82, 1);
       assert.deepEqual(await contents(stage.pool), target.hashes);
       const old = await redeliver(gate, replace(messages[0]));
       assert.ok(old.retired);
@@ -159,7 +169,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
     for (const message of messages.slice(2).reverse()) {
       assert.equal((await redeliver(stage, message)).writes, 1);
     }
-    await checkRows(stage.pool, messages, new Set(), 102);
+    await checkRows('control/message-only', stage.pool, messages, new Set(), 102);
     assert.notDeepEqual(await contents(stage.pool), target.hashes);
     t.diagnostic('one obsolete base row survived, 20 retired histories and payloads reinserted');
   });
@@ -171,20 +181,22 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
       const gate = recoveryGate(target);
       const changed = { ...events[0], body: events[0].body.replace('admin', 'member') };
       assert.notEqual(changed.body, events[0].body);
-      for (const [copies, error] of [
-        [events.filter((e) => e.seq !== 43), /Incomplete journal/],
-        [events.slice(0, -1), /Incomplete journal/],
-        [[...events, changed], /Conflicting copies/],
-        [[changed, ...events.slice(1)], /Journal digest mismatch/],
-        [[...events, { ...events[0], seq: target.end + 1 }], /Invalid position/],
+      for (const [label, copies, error] of [
+        ['gap', events.filter((e) => e.seq !== 43), /Incomplete journal/],
+        ['prefix', events.slice(0, -1), /Incomplete journal/],
+        ['conflict', [...events, changed], /Conflicting copies/],
+        ['changed', [changed, ...events.slice(1)], /Journal digest mismatch/],
+        ['beyond-end', [...events, { ...events[0], seq: target.end + 1 }], /Invalid position/],
       ]) {
         await assert.rejects(catchUp(stage, gate, target, copies), error);
-        assert.deepEqual(await redeliver(gate, messages.at(-1), 503), { unavailable: true });
+        const blocked = await redeliver(gate, messages.at(-1), 503);
+        assert.deepEqual(blocked, { unavailable: true });
+        observe('journal/' + label, { entries: copies.length, unavailable: blocked.unavailable });
         assert.deepEqual(await contents(stage.pool), base.manifest.hashes);
       }
       // A delayed last deletion completes the range. It was never safe to serve the prefix.
       await catchUp(stage, gate, target, events);
-      await checkRows(stage.pool, messages, deleted, 82, 1);
+      await checkRows('journal/complete', stage.pool, messages, deleted, 82, 1);
       // The P08-10 writer alone still allows a new Inbox payload, even with zero history writes.
       const unguarded = await redeliver(stage, replace(messages[0]));
       assert.equal(unguarded.writes, 0);
@@ -192,6 +204,7 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
         unguarded.receipt.id,
       ]);
       assert.deepEqual(rows, [{ payload: messages[0].payload }]);
+      observe('control/unguarded', { writes: unguarded.writes, payloads: rows.length });
     },
   );
 
@@ -213,10 +226,12 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
     await assert.rejects(catchUp(stage, gate, target, events), /Interrupted Inbox reconstruction/);
     assert.deepEqual(await redeliver(gate, messages[0], 503), { unavailable: true });
     assert.deepEqual(await contents(pool), base.manifest.hashes);
-    assert.deepEqual(await evidence(pool), original);
+    const rolledBack = await evidence(pool);
+    assert.deepEqual(rolledBack, original);
+    observe('interrupted/rollback', counts(rolledBack));
     await pool.query('DROP TRIGGER stop_copy ON nestarc_inbox');
     await catchUp(stage, gate, target, await archive.read());
-    await checkRows(pool, messages, deleted, 82, 1);
+    await checkRows('interrupted/retry', pool, messages, deleted, 82, 1);
   });
 
   await t.test(
@@ -238,20 +253,24 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
         await probe();
         if (!sendCommit) {
           assert.deepEqual(await contents(pool), base.manifest.hashes);
-          assert.deepEqual(await evidence(pool), original);
+          const rolledBack = await evidence(pool);
+          assert.deepEqual(rolledBack, original);
+          observe('disconnect/before-commit', counts(rolledBack));
         } else {
           assert.deepEqual(await contents(pool), target.hashes);
-          await checkRows(pool, messages, deleted, 82, 1);
+          await checkRows('disconnect/after-commit', pool, messages, deleted, 82, 1);
         }
       }
       const gate = recoveryGate(target);
       const committed = await evidence(pool);
       const copies = (await archive.read()).reverse();
-      assert.deepEqual(await catchUp(stage, gate, target, copies), {
+      const replay = await catchUp(stage, gate, target, copies);
+      assert.deepEqual(replay, {
         applied: false,
         live: 80,
         retired: 21,
       });
+      observe('disconnect/retry', replay);
       assert.deepEqual(await evidence(pool), committed);
       // The last post-backup message is held until all its peers have been redelivered.
       const early = messages.slice(0, -1).reverse();
@@ -285,8 +304,10 @@ test('P08-12 restore a base and recover 100 subsequent effects', async (t) => {
       );
       const conflict = replace(late);
       conflict.payload = { ...late.payload, role: 'member' };
-      assert.equal((await redeliver(gate, conflict, 409)).conflict, 'EFFECT_CONFLICT');
-      await checkRows(pool, messages, deleted, 82, 82);
+      const rejected = await redeliver(gate, conflict, 409);
+      assert.equal(rejected.conflict, 'EFFECT_CONFLICT');
+      observe('late/retries', { retired, accepted, duplicates, conflict: rejected.conflict });
+      await checkRows('late/final', pool, messages, deleted, 82, 82);
       const final = await contents(pool);
       assert.equal(final.member_history, target.hashes.member_history);
       assert.equal(final.effect_receipts, target.hashes.effect_receipts);

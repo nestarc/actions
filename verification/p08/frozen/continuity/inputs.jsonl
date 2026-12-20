@@ -1,0 +1,11 @@
+{"key":"normal_write","rule":"guarded","events":["lookup current","finish"]}
+{"key":"withdraw_first","rule":"guarded","events":["change absent","lookup oldRow","change replaced","lookup current"]}
+{"key":"replace_while_waiting","rule":"guarded","events":["change replaced","lookup oldRow","lookup current"]}
+{"key":"withdraw_rolls_back","rule":"guarded","events":["pause","lookup current","finish","lookup current"]}
+{"key":"replace_before_lookup","rule":"guarded","events":["pause","change replaced","lookup current"]}
+{"key":"worker_first","rule":"guarded","events":["lookup current","change absent","finish","change absent","lookup current","change replaced","lookup current"]}
+{"key":"worker_rolls_back","rule":"guarded","events":["lookup current","change absent","abort","change absent","lookup current","change replaced","lookup current"]}
+{"key":"reissue-guarded","rule":"guarded","events":["change replaced","lookup current","finish"]}
+{"key":"ignore-issuance","rule":"ignoreIssuance","events":["change replaced","lookup current","finish"]}
+{"key":"withdraw-guarded","rule":"guarded","events":["lookup current","change absent","finish"]}
+{"key":"ignore-lock","rule":"ignoreLock","events":["lookup current","change absent","finish"]}

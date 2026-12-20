@@ -162,4 +162,10 @@ export async function race(t, count, rollback, policy = historyPolicy) {
     `workers=${count}, blocked=${count - 1}, rollback=${rollback}, first PID=${first.pid}, ` +
       `winner PID=${winner.pid}, writer XID=${writer}, applied=1`,
   );
+  return {
+    completed: rows.filter((row) => row.status === 'COMPLETED').length,
+    retried: rows.filter((row) => row.attempt_count > 1).length,
+    winners: winners.length,
+    firstWon: winner === first,
+  };
 }

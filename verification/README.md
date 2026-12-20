@@ -1,10 +1,16 @@
 # Actions verification
 
 **Verification policy (2026-12-20).** Nestarc has stopped adopting Rattle and AnTT.
-Use independent tests for new work. Preserve the P08 sources, proofs,
-counterexamples and run records. The original instructions below describe
-historical experiments. Replaying P08-3, P08-4 and P08-22
-still requires AnTT.
+Use the [frozen P08 replay](p08/frozen/README.md) for new work.
+Run all 23 stages from the Actions root with `npm run verify:p08:all`.
+The suite checks the reviewed JSONL paths and expectations against SHA-256
+and compares actual observations at the recorded steps. It uses Node.js
+and disposable PostgreSQL servers without Rattle or AnTT.
+
+The original proof sources, experiments, counterexamples and reports remain
+available. Historical npm commands in the proof directories refer to
+`b2308be`. The current P08-3 and P08-22 commands run finite JavaScript
+checks. See the [run record](p08/frozen/results.json) for current evidence.
 
 - [P01–P07 evidence guide](approval-rules.md) maps each rule
   to the implementation, a PostgreSQL observation and any related AnTT claim.
@@ -29,7 +35,7 @@ Replication, receiver recovery and external delivery remain research fixtures.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | [P08](#finding)                   | A new issuance ID distinguishes a regrant from continued authority.                                           | `npm run verify:p08`    |
 | [P08-2](p08/concurrency.md)       | Permission row locks order execution and withdrawal in PostgreSQL.                                            | `npm run verify:p08-2`  |
-| [P08-3](p08/antt/README.md)       | AnTT checks approval continuity in the abstract model over arbitrary finite histories.                        | `npm run verify:p08-3`  |
+| [P08-3](p08/antt/README.md)       | The JS model checks all reachable approval states and two weakened guards.                                    | `npm run verify:p08-3`  |
 | [P08-4](p08/refinement.md)        | Actions and PostgreSQL matched 232 generated paths and 1,333 observations.                                    | `npm run verify:p08-4`  |
 | [P08-5](p08/workers.md)           | Up to 20 workers on one approval committed at most one role change.                                           | `npm run verify:p08-5`  |
 | [P08-6](p08/recovery.md)          | Retrying one action ID recovered after worker loss or a lost commit response.                                 | `npm run verify:p08-6`  |
@@ -48,15 +54,16 @@ Replication, receiver recovery and external delivery remain research fixtures.
 | [P08-19](p08/failover.md#p08-19)  | An epoch and witness lock blocked stale writers, including after ownership returned to A.                     | `npm run verify:p08-19` |
 | [P08-20](p08/gaps.md)             | A separate producer seal identified an entirely missing suffix of five events.                                | `npm run verify:p08-20` |
 | [P08-21](p08/external.md)         | Keyed provider retries recovered six lost results. Blind retries repeated all three kinds of effect.          | `npm run verify:p08-21` |
-| [P08-22](p08/lifecycle/README.md) | AnTT checked 25 claims, 10 witnesses and counterexamples for eight weakened rules.                            | `npm run verify:p08-22` |
+| [P08-22](p08/lifecycle/README.md) | Finite examples exercise the 25 historical claims, 10 witnesses and eight weakened rules.                     | `npm run verify:p08-22` |
 | [P08-23](p08/adoption.md)         | Installed the packed build, migrated a v1 ledger, quarantined legacy messages and checked Prisma integration. | `npm run verify:p08-23` |
 
 P08 through P08-6 cover authorization, execution and retries. P08-7 through
 P08-12 follow delivery, retention and recovery. P08-13 through P08-16 test
 durable acknowledgements, public reads, revisions and key reuse. P08-17
 through P08-23 test producer recovery, failover, repair, external effects
-and local adoption. The AnTT proofs cover abstract protocols. The real
-PostgreSQL tests exercise selected schedules.
+and local adoption. The [lifecycle guide](p08/frozen/lifecycle/README.md)
+maps finite checks to the archived claims. The PostgreSQL tests exercise
+selected schedules.
 
 ## Finding
 
@@ -113,8 +120,8 @@ uses a disposable PostgreSQL 16 Docker container by default. If you set
 `ACTIONS_TEST_DATABASE_URL`, use a disposable local database with a database
 name, no URL parameters and an administrative test account. The fixture creates
 and drops schemas and roles. P08-11 through P08-21 and P08-23 always start
-their own containers. See the [full run](p08/completion.md#reproduce) for
-the AnTT prerequisites and remaining commands.
+their own containers. See the [full replay](p08/frozen/README.md#reproduce)
+for prerequisites, evidence export and independent hash checks.
 
 The original v0.1.0 comparison passed 46 of 47 database tests. The v0.2.0
 build passes all 47 and both model tests. Every mismatch fails the command.

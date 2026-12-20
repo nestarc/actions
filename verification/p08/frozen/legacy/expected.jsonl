@@ -1,0 +1,1 @@
+{"key":"reissue-without-check","steps":[{"op":"replace","steps":[{"event":"change replaced","reply":"changed","phase":"ready","grant":"replaced"}]},{"op":"execute","steps":[{"event":"lookup current","reply":"committed","phase":"done","grant":"replaced"}]}]}

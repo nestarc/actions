@@ -1,5 +1,9 @@
 # P08 · Completion report
 
+> This is the historical study report. For the current Node.js and PostgreSQL
+> checks, see the [frozen replay](frozen/README.md). The original runner and
+> command meanings are preserved at `b2308be`.
+
 **All 23 stages passed their research checks.** In the development example, a
 reviewer's permission must remain the same issuance from approval through
 execution. A second grant to the same person cannot revive the first
@@ -53,6 +57,9 @@ was skipped or remained marked TODO. The matching trace SHA-256 was
 `79b42e1d3141e0ec4af7abf3dc9f6378a1cc3117dc45b2d65d0159f82bcbd385`.
 
 ## Reproduce
+
+Run `npm run verify:p08:all` for the current suite. The following commands
+describe the original checkout at `b2308be`.
 
 Use the [repository prerequisites](../README.md#reproduce), Docker and the
 [pinned AnTT tools](antt/README.md#reproduce). Run from the repository root.

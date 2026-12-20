@@ -14,7 +14,7 @@ operation.
 | P02 · Explicit revocation | [Approve, then revoke](../test/postgres/recovery.test.cjs#L20-L27) before executing that ID.                                                                                                         | `APPROVAL_REQUIRED`, state still `revoked`, zero role changes.                                                                                                                                             |
 | P03 · Policy version      | After approval, [increment the grant version](../test/postgres/roles.test.cjs#L115-L130) while leaving access in place.                                                                              | `STALE_PLAN` and zero changes. A [changed handler permission](../test/postgres/guards.test.cjs#L41-L57) also invalidates the plan.                                                                         |
 | P04 · Reviewed target     | After approval, [increment the member revision](../test/postgres/roles.test.cjs#L116-L130) without changing the role.                                                                                | `STALE_PLAN`. The only version increment is the test's own edit. No Outbox row or execution event. Re-propose and review the new state.                                                                    |
-| P05 · Replay              | Lose the commit response and [retry in two fresh workers](p08/recovery.test.mjs#L135-L160).                                                                                                          | Both return the stored receipt with [zero handler calls](p08/recovery-worker.mjs#L104-L112) on replay. [Withdrawing inspection rights](p08/recovery.test.mjs#L171-L200) yields `FORBIDDEN` and zero calls. |
+| P05 · Replay              | Lose the commit response and [retry in two fresh workers](p08/recovery.test.mjs#L153-L191).                                                                                                          | Both return the stored receipt with [zero handler calls](p08/recovery-worker.mjs#L104-L112) on replay. [Withdrawing inspection rights](p08/recovery.test.mjs#L195-L237) yields `FORBIDDEN` and zero calls. |
 | P06 · Deadline            | Expire [during the handler or after the ledger write](../test/postgres/recovery.test.cjs#L46-L89). In the latter case the test sets the clock exactly to the deadline after the real SQL operations. | `EXPIRED` rolls back the transaction. The late decision leaves the proposal pending. The late execution leaves the action approved and no business change, Outbox row or execution event.                  |
 | P07 · Successful path     | [Approve a valid proposal and execute it concurrently](../test/postgres/roles.test.cjs#L29-L55).                                                                                                     | All 20 calls and a fresh service instance return the same successful receipt. One role change, one Outbox row and one execution event.                                                                     |
 
@@ -65,6 +65,7 @@ npm run verify:p08
 The first command covers all seven rules, including the ordinary receipt
 retry. The second measures P05 handler calls during crash recovery. The third
 compares all nine P08 states with PostgreSQL, including P02. For
-the related model results, install the [pinned AnTT tools](p08/antt/README.md#reproduce)
-and run `npm run verify:p08-3` and `npm run verify:p08-22`. The
+the current finite model checks, run `npm run verify:p08-3` and
+`npm run verify:p08-22`. The [frozen replay](p08/frozen/README.md) explains
+how these checks relate to the archived proofs. The
 [release report](releases/0.2.0.md) identifies which checks ran in CI.

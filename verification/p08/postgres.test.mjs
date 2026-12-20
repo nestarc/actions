@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { ActionError } from '@nestarc/actions';
 import { actor, fixture, input, name, reviewer } from '../../test/postgres/fixture.cjs';
 import { installCandidate } from './candidate.mjs';
-import { decision, histories } from './model.mts';
+import { rejection } from './postgres-helpers.mjs';
+import { check, load } from './frozen/replay.mjs';
 
 const subjects = {
   approver: [reviewer.approverId, 'members.approveRole'],
@@ -11,35 +12,9 @@ const subjects = {
   agent: [actor.agentId, name],
 };
 
-// Each change commits separately. Restore the same identity and scope with
-// a fresh revision assigned by the example's real PostgreSQL trigger.
-async function withdraw(db, subject = 'approver', tenant = actor.tenantId) {
-  const key = [tenant, subject, ...subjects[subject]];
-  const removed = await db.owner.query(
-    `DELETE FROM demo_permissions
-      WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3 AND permission=$4
-      RETURNING version`,
-    key,
-  );
-  assert.equal(removed.rowCount, 1);
-  return async () => {
-    const restored = await db.owner.query(
-      `INSERT INTO demo_permissions (tenant_id, subject_type, subject_id, permission)
-       VALUES ($1,$2,$3,$4) RETURNING version`,
-      key,
-    );
-    assert.notEqual(restored.rows[0].version, removed.rows[0].version);
-  };
-}
-
-async function approve(service, key = 'ticket-1') {
-  const { actionId } = await service.propose(actor, name, key, input);
-  await service.decide(reviewer, actionId, 'approve');
-  return actionId;
-}
-
-async function observe(db, service, id) {
+async function observe(db, service, id, storedState) {
   const before = await service.get(actor, id);
+  assert.equal(before.state, storedState);
   let receipt, outcome;
   try {
     receipt = await service.execute(actor, id);
@@ -68,106 +43,110 @@ async function observe(db, service, id) {
   return outcome;
 }
 
-for (const variant of ['example', 'revision', 'issuance']) {
-  async function setup(t) {
-    const db = await fixture(t);
-    const service = variant === 'example' ? db.service : await installCandidate(db, variant);
-    return { db, service };
+const predicate = 'tenant_id=$1 AND subject_type=$2 AND subject_id=$3 AND permission=$4';
+
+// Use the service and the permission triggers for every transition. Read the
+// committed state separately because a withdrawn principal cannot inspect it.
+async function run(t, { key, variant, scope, commands }) {
+  const db = await fixture(t);
+  let service = db.service;
+  if (variant !== 'example' && !commands.includes('install'))
+    service = await installCandidate(db, variant);
+  const subject = scope === 'other' ? 'approver' : scope;
+  const permission = [
+    scope === 'other' ? 'tenant-b' : actor.tenantId,
+    subject,
+    ...subjects[subject],
+  ];
+  const revisions = new Map();
+  const tickets = {};
+  const states = {};
+  const steps = [];
+
+  async function change(sql) {
+    const result = await db.owner.query(sql, permission);
+    assert.equal(result.rowCount, 1);
+    return result.command;
   }
 
-  for (const trace of histories()) {
-    const expected = decision(trace);
-    test(`${variant} / ${trace.action} / ${trace.permission} expects ${expected}`, async (t) => {
-      const { db, service } = await setup(t);
-      const id = await approve(service);
-      let reissue;
-      for (const step of trace.steps) {
-        if (step === 'withdraw') reissue = await withdraw(db);
-        if (step === 'reissue') await reissue();
-        if (step === 'revokeApproval') await service.decide(reviewer, id, 'revoke');
-        if (step === 'execute') assert.equal(await observe(db, service, id), 'COMMIT');
+  async function invoke(op, ticket) {
+    const id = tickets[ticket];
+    switch (op) {
+      case 'propose': {
+        const proposal = await service.propose(actor, name, ticket, input);
+        assert.ok(proposal.actionId);
+        if (ticket === 'ticket-2') assert.notEqual(proposal.actionId, tickets['ticket-1']);
+        tickets[ticket] = proposal.actionId;
+        return proposal.state;
       }
-      assert.equal((await service.get(actor, id)).state, trace.action);
-      const actual = await observe(db, service, id);
-      assert.equal(actual, expected, ['approve', ...trace.steps, 'execute'].join(' -> '));
-    });
-  }
-
-  for (const subject of ['principal', 'agent']) {
-    test(`${variant} / ${subject} reissue invalidates the plan`, async (t) => {
-      const { db, service } = await setup(t);
-      const id = await approve(service);
-      const restore = await withdraw(db, subject);
-      await assert.rejects(service.execute(actor, id), { code: 'FORBIDDEN' });
-      await restore();
-      assert.equal(await observe(db, service, id), 'STALE_PLAN');
-    });
-  }
-
-  test(`${variant} / the approver may acquire a new revision before approval`, async (t) => {
-    const { db, service } = await setup(t);
-    const { actionId } = await service.propose(actor, name, 'ticket-1', input);
-    const restore = await withdraw(db);
-    await restore();
-    await service.decide(reviewer, actionId, 'approve');
-    assert.equal(await observe(db, service, actionId), 'COMMIT');
-  });
-
-  test(`${variant} / the same approver in another tenant is independent`, async (t) => {
-    const { db, service } = await setup(t);
-    const id = await approve(service);
-    const restore = await withdraw(db, 'approver', 'tenant-b');
-    await restore();
-    assert.equal(await observe(db, service, id), 'COMMIT');
-  });
-
-  if (variant === 'example') continue;
-
-  test(`${variant} / after repeated reissue only a fresh approval succeeds`, async (t) => {
-    const { db, service } = await setup(t);
-    const id = await approve(service);
-    for (let i = 0; i < 2; i++) {
-      const restore = await withdraw(db);
-      assert.equal(await observe(db, service, id), 'FORBIDDEN');
-      await restore();
-      assert.equal(await observe(db, service, id), 'STALE_PLAN');
+      case 'approve':
+      case 'revokeApproval':
+        return (await service.decide(reviewer, id, op === 'approve' ? 'approve' : 'revoke')).state;
+      case 'failApproval': {
+        await db.owner.query(
+          "ALTER TABLE nestarc_action_events ADD CONSTRAINT fail_approval CHECK (state <> 'approved')",
+        );
+        const error = await rejection(service.decide(reviewer, id, 'approve'));
+        assert.equal(error.code, '23514');
+        assert.equal(error.constraint, 'fail_approval');
+        assert.equal((await service.get(actor, id)).state, 'pending');
+        await db.owner.query('ALTER TABLE nestarc_action_events DROP CONSTRAINT fail_approval');
+        return error.code;
+      }
+      case 'withdraw':
+        return change('DELETE FROM demo_permissions WHERE ' + predicate);
+      case 'reissue':
+        return change(
+          'INSERT INTO demo_permissions (tenant_id, subject_type, subject_id, permission) VALUES ($1,$2,$3,$4)',
+        );
+      case 'update':
+        return change('UPDATE demo_permissions SET lock_marker=false WHERE ' + predicate);
+      case 'install':
+        service = await installCandidate(db, variant);
+        return 'installed';
+      case 'execute':
+        if (['principal', 'agent'].includes(scope) && steps.at(-1).revision === null) {
+          const error = await rejection(service.execute(actor, id));
+          assert.ok(error instanceof ActionError);
+          assert.equal(error.code, 'FORBIDDEN');
+          return error.code;
+        }
+        return observe(db, service, id, states[ticket]);
+      default:
+        throw new Error('Unexpected command ' + op);
     }
-    const fresh = await approve(service, 'ticket-2');
-    assert.notEqual(fresh, id);
-    assert.equal(await observe(db, service, id), 'STALE_PLAN');
-    assert.equal(await observe(db, service, fresh), 'COMMIT');
-  });
+  }
 
-  test(`${variant} / a pre-existing approval without a binding fails closed`, async (t) => {
-    const db = await fixture(t);
-    const id = await db.approve();
-    const service = await installCandidate(db, variant);
-    assert.equal(await observe(db, service, id), 'STALE_PLAN');
-  });
-
-  // Control outside the P08 model. Only the revision changes on an unrelated update.
-  test(`${variant} / same permission after an unrelated update`, async (t) => {
-    const { db, service } = await setup(t);
-    const id = await approve(service);
-    const updated = await db.owner.query(
-      `UPDATE demo_permissions SET lock_marker=false
-      WHERE tenant_id=$1 AND subject_type='approver' AND subject_id=$2 AND permission=$3`,
-      [actor.tenantId, ...subjects.approver],
+  for (const command of commands) {
+    const ticket = command.endsWith('Fresh') ? 'ticket-2' : 'ticket-1';
+    const reply = await invoke(command.replace(/Fresh$/, ''), ticket);
+    const {
+      rows: [action],
+    } = await db.store.transaction(actor.tenantId, true, ({ tx }) =>
+      tx.query('SELECT state,result FROM nestarc_actions WHERE tenant_id=$1 AND action_id=$2', [
+        actor.tenantId,
+        tickets[ticket],
+      ]),
     );
-    assert.equal(updated.rowCount, 1);
-    assert.equal(await observe(db, service, id), variant === 'revision' ? 'STALE_PLAN' : 'COMMIT');
-  });
+    assert.deepEqual(action.result, action.state === 'executed' ? input : null);
+    states[ticket] = action.state;
+    const {
+      rows: [current],
+    } = await db.owner.query('SELECT version FROM demo_permissions WHERE ' + predicate, permission);
+    if (current && !revisions.has(current.version))
+      revisions.set(current.version, revisions.size + 1);
+    const revision = current ? revisions.get(current.version) : null;
+    const { changes, outbox, executions } = await db.counts();
+    steps.push({ command, reply, state: action.state, revision, changes, outbox, executions });
+  }
+  return { key, steps };
+}
 
-  test(`${variant} / a failed approval rolls back its binding so approval can be retried`, async (t) => {
-    const { db, service } = await setup(t);
-    const { actionId } = await service.propose(actor, name, 'ticket-1', input);
-    await db.owner.query(
-      "ALTER TABLE nestarc_action_events ADD CONSTRAINT fail_approval CHECK (state <> 'approved')",
-    );
-    await assert.rejects(service.decide(reviewer, actionId, 'approve'), { code: '23514' });
-    assert.equal((await service.get(actor, actionId)).state, 'pending');
-    await db.owner.query('ALTER TABLE nestarc_action_events DROP CONSTRAINT fail_approval');
-    await service.decide(reviewer, actionId, 'approve');
-    assert.equal(await observe(db, service, actionId), 'COMMIT');
+const { inputs } = load('baseline');
+const actual = [];
+for (const [i, path] of inputs.entries()) {
+  test('P08-1 / ' + path.key, async (t) => {
+    actual[i] = await run(t, path);
   });
 }
+after(() => check('baseline', inputs, actual));

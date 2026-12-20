@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { append, history, initial, install, promote, query, read, replicate } from './cluster.mjs';
+
+const observe = checkpoints('fencing');
 
 // Stop the first transaction with the witness row locked. Release it only
 // after PostgreSQL reports that the second transaction really is waiting.
@@ -54,6 +57,7 @@ test('P08-19 / writer certification and promotion share one serialization point'
         (h) => append(initial, history[1], h),
         (h) => promote(initial, h),
       );
+      observe('writer wins', { position, incomplete: /Incomplete/.test(error.message) });
       assert.equal(position, 2);
       assert.match(error.message, /Incomplete/);
       assert.deepEqual(await read(initial), history.slice(0, 2));
@@ -70,7 +74,7 @@ test('P08-19 / writer certification and promotion share one serialization point'
         (h) => append(initial, history[2], h),
       );
       assert.match(error.message, /Fenced/);
-      second = token;
+      second = observe('promotion wins', token);
       assert.deepEqual(second, { owner: 'B', epoch: 2 });
       assert.equal((await query('A', 'SELECT * FROM entries')).length, 2);
       await assert.rejects(read(initial), /Fenced/);
@@ -95,6 +99,11 @@ test('P08-19 / writer certification and promotion share one serialization point'
       assert.ok(terminated);
       const [raw] = await query('B', 'SELECT body FROM entries WHERE pos=3');
       assert.deepEqual(JSON.parse(raw.body), orphan);
+      observe('kill witness', {
+        terminated,
+        orphan: JSON.parse(raw.body).id,
+        visible: (await read(second)).length,
+      });
       assert.deepEqual(await read(second), history.slice(0, 2));
       assert.equal(await append(second, history[2], { mirror: true }), 3);
       assert.deepEqual(await read(second), history.slice(0, 3));
@@ -111,7 +120,7 @@ test('P08-19 / writer certification and promotion share one serialization point'
         (h) => promote(second, h),
       );
       assert.match(error.message, /Fenced/);
-      third = token;
+      third = observe('race promotions', token);
       assert.deepEqual(third, { owner: 'A', epoch: 3 });
       await assert.rejects(append(initial, history[3]), /Fenced/);
       await assert.rejects(append(second, history[3]), /Fenced/);
@@ -129,10 +138,26 @@ test('P08-19 / writer certification and promotion share one serialization point'
       if (i % 3 === 2) assert.deepEqual(result, { status: 'fulfilled', value: 4 });
       else assert.match(result.reason.message, /Fenced/);
     }
-    const next = await promote(third);
+    observe(
+      'retry across three epochs',
+      results.map((r) =>
+        r.status === 'fulfilled'
+          ? r.value
+          : /Fenced/.test(r.reason.message)
+            ? 'fenced'
+            : 'unexpected',
+      ),
+    );
+    const next = observe('promote after retries', await promote(third));
     assert.deepEqual(await read(next), history);
     assert.equal(await append(next, history[3]), 4);
     for (const node of ['A', 'B'])
-      assert.equal((await query(node, 'SELECT * FROM entries WHERE pos=4')).length, 1);
+      assert.equal(
+        observe(
+          'copies on ' + node,
+          (await query(node, 'SELECT * FROM entries WHERE pos=4')).length,
+        ),
+        1,
+      );
   });
 });

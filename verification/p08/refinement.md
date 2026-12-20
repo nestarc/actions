@@ -1,11 +1,16 @@
 # P08-4 · Comparing AnTT paths with Actions and PostgreSQL
 
+> This page records the original comparison at `b2308be`. The [current
+> replay](frozen/README.md) uses pinned JSONL and a separate JS reconstruction
+> of the same 232 paths. Run `npm run verify:p08-4` with Docker and the
+> development dependencies. The historical trace hash remains unchanged.
+
 **All 232 generated paths matched both issuance policies.** Each policy compared
 1,333 observations across seven reachable states, 23 state/event pairs and
 all nine model replies. A separate control detected a commit that the model
 forbids when the worker used the legacy policy without the issuance check.
 
-## Reproduce
+## Reproduce the historical study at `b2308be`
 
 Use the [repository prerequisites](../README.md#reproduce) and the
 [pinned AnTT build](antt/README.md#reproduce). Run from the Actions root.

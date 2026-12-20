@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { actor, name, reviewer } from '../../test/postgres/fixture.cjs';
 import { setupArchive, offline } from './archive-fixture.mjs';
 import { buildCandidate } from './candidate.mjs';
 import { initialize, publish } from './durable-archive.mjs';
 import { caller, checkpoint, producer, seal, stream } from './producer.mjs';
+
+const observe = checkpoints('producer');
 
 const alternate = { ...reviewer, approverId: 'alternate' };
 const addReviewer = `INSERT INTO demo_permissions(tenant_id,subject_type,subject_id,permission)
@@ -56,11 +59,12 @@ test('P08-17 archive an Actions producer before and after authorization changes'
   async function propose(key, service = actions) {
     const plan = await service.propose(caller(key), name, key, { memberId: key, role: 'admin' });
     assert.equal(plan.state, 'pending');
+    observe('propose ' + key, plan.state);
     ids[key] = plan.actionId;
   }
   async function approve(key, human = reviewer) {
     const result = await actions.decide(human, ids[key], 'approve');
-    assert.equal(result.state, 'approved');
+    assert.equal(observe('approve ' + key, result.state), 'approved');
   }
 
   const original = await seed(owner);
@@ -85,6 +89,7 @@ test('P08-17 archive an Actions producer before and after authorization changes'
   } = await owner.query(`
      SELECT count(*)::int AS live FROM nestarc_actions WHERE business_key LIKE 'short-%'
        AND expires_at_ms>extract(epoch FROM clock_timestamp())*1000`);
+  observe('backup', { prior: prior.state, actions: Object.keys(ids).length, live });
   assert.equal(live, 2);
   t.diagnostic(
     `pg_dump bytes=${base.archive.length}, backed up 8 actions while both short deadlines were live`,
@@ -93,12 +98,14 @@ test('P08-17 archive an Actions producer before and after authorization changes'
   const sent = [];
   await host.poll(async (record) => sent.push(record.payload.actionId));
   assert.deepEqual(sent, [ids.prior]);
-  await actions.decide(reviewer, ids.revoked, 'revoke');
+  observe('publish prior', sent.length);
+  observe('revoke', (await actions.decide(reviewer, ids.revoked, 'revoke')).state);
   await owner.query(
     "UPDATE demo_grants SET revoked_at=clock_timestamp() WHERE grant_id='withdrawn'",
   );
   await owner.query("DELETE FROM demo_permissions WHERE subject_id='alternate'");
   const fresh = (await owner.query(addReviewer)).rows[0].issuance_id;
+  observe('reissue reviewer', fresh !== original);
   assert.notEqual(original, fresh);
   // Same member, role, version and unexpired old grant. Only the generation changes.
   await owner.query(
@@ -113,7 +120,7 @@ test('P08-17 archive an Actions producer before and after authorization changes'
   await approve('approved');
   await propose('pending');
   await propose('rejected');
-  await actions.decide(reviewer, ids.rejected, 'reject');
+  observe('reject', (await actions.decide(reviewer, ids.rejected, 'reject')).state);
   await propose('done');
   await approve('done');
   const done = await actions.execute(caller('done'), ids.done);
@@ -129,6 +136,11 @@ test('P08-17 archive an Actions producer before and after authorization changes'
   const { rows: deadlines } = await owner.query(`
     SELECT business_key,action_id,expires_at_ms,expires_at::text AS grant_deadline
     FROM nestarc_actions JOIN demo_grants USING(tenant_id,grant_id) ORDER BY business_key`);
+  observe('seal after outage', {
+    done: done.state,
+    changes: point.target.end,
+    actions: deadlines.length,
+  });
   writeFileSync(
     process.env.P08_OBSERVATIONS,
     JSON.stringify({ remote, prior, done, ids, deadlines }),

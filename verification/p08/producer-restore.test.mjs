@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { name, reviewer } from '../../test/postgres/fixture.cjs';
 import { disconnect } from './catchup-faults.mjs';
 import { entries, onArchive } from './durable-archive.mjs';
 import { caller, loadBase, producer, recover, state, stream } from './producer.mjs';
+
+const observe = checkpoints('producer-restore');
 
 async function history(owner) {
   const { rows } = await owner.query(`
@@ -56,6 +59,7 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
       await control.poll(async (record) => repeated.push(record.payload.memberId));
       assert.deepEqual(repeated, ['prior']);
       const result = await control.actions.execute(caller('revoked'), revoked);
+      observe('unsafe restore', { repeated, state: result.state });
       assert.equal(result.state, 'executed');
       assert.deepEqual(result.result, { memberId: 'revoked', role: 'admin' });
       t.diagnostic('unguarded baseline accepted one revoked approval and republished one event');
@@ -95,7 +99,10 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
       ),
       lost,
     );
-    assert.equal(await recover(host, target, rows), 'verified');
+    assert.equal(
+      observe('recover after lost reply', await recover(host, target, rows)),
+      'verified',
+    );
   });
 
   // Never use a client receipt, prior grant or observed expiry to rebuild a row.
@@ -107,7 +114,12 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
   assert.equal(ids.revoked, revoked);
   const approved = ['pending', 'approved'];
   const executed = [...approved, 'executed'];
-  assert.deepEqual(await history(owner), {
+  const restoredPaths = await history(owner);
+  observe(
+    'restored action histories',
+    Object.entries(restoredPaths).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  assert.deepEqual(restoredPaths, {
     prior: executed,
     revoked: [...approved, 'revoked'],
     withdrawn: approved,
@@ -123,6 +135,11 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
   const { rows: actual } = await owner.query(`
     SELECT business_key,action_id,expires_at_ms,expires_at::text AS grant_deadline
     FROM nestarc_actions JOIN demo_grants USING(tenant_id,grant_id) ORDER BY business_key`);
+  observe('restored deadlines', {
+    changes: rows.length,
+    actions: actual.length,
+    unchanged: JSON.stringify(actual) === JSON.stringify(deadlines),
+  });
   assert.deepEqual(actual, deadlines);
   // Wait for PostgreSQL's clock, never synthesize expiration in restored rows.
   await owner.query(`
@@ -140,10 +157,14 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
       reissued: 'STALE_PLAN',
       replaced: 'FORBIDDEN',
     }))
-      await assert.rejects(actions.execute(caller(key), ids[key]), { code });
-    await assert.rejects(actions.execute(caller('replacement'), ids.replaced), {
-      code: 'NOT_FOUND',
-    });
+      await assert.rejects(
+        actions.execute(caller(key), ids[key]),
+        (err) => observe('deny ' + key, err.code) === code,
+      );
+    await assert.rejects(
+      actions.execute(caller('replacement'), ids.replaced),
+      (err) => observe('deny replacement', err.code) === 'NOT_FOUND',
+    );
     const status = await actions.get(caller('short-action'), ids['short-action']);
     assert.equal(status.state, 'expired');
     assert.deepEqual(await state(owner), restored);
@@ -153,7 +174,9 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
     'both executed results replay exactly and only the unsent event is published',
     async () => {
       for (const [key, result] of Object.entries({ prior, done })) {
-        assert.deepEqual(await actions.execute(caller(key), ids[key]), result);
+        const receipt = await actions.execute(caller(key), ids[key]);
+        assert.deepEqual(receipt, result);
+        observe('replay ' + key, receipt.state);
       }
       assert.deepEqual(await state(owner), restored);
       const { rows: outbox } = await owner.query(`
@@ -167,6 +190,10 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
       );
       const published = [];
       await host.poll(async (record) => published.push(record.id), 5);
+      observe('poll restored outbox', {
+        before: outbox.map((r) => r.status),
+        sent: published.length,
+      });
       assert.deepEqual(published, [outbox[0].id]);
     },
   );
@@ -186,7 +213,7 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
           caller(key),
           key === newKey ? proposal.actionId : ids[key],
         );
-        assert.equal(receipt.state, 'executed');
+        assert.equal(observe('execute ' + key, receipt.state), 'executed');
       }
       const changed = ['approved', 'done', 'pending', 'prior', 'replaced'];
       const { rows: members } = await owner.query(`
@@ -202,7 +229,7 @@ test('P08-17 recover the producer from B alone and resume authorized work', asyn
       } = await owner.query(`
       SELECT count(*)::int AS events, count(DISTINCT payload->>'actionId')::int AS ids,
         count(*) FILTER(WHERE status='SENT')::int AS sent FROM outbox_events`);
-      assert.deepEqual(summary, { events: 5, ids: 5, sent: 2 });
+      assert.deepEqual(observe('outbox totals', summary), { events: 5, ids: 5, sent: 2 });
       const {
         rows: [next],
       } = await owner.query(`

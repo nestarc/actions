@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { offline, setupArchive } from './archive-fixture.mjs';
 import { disconnect } from './catchup-faults.mjs';
 import { receiver } from './delivery.mjs';
@@ -20,6 +21,8 @@ import {
 import { generationSender } from './generation-sender.mjs';
 import { installGenerations } from './generation-state.mjs';
 import { deliver, race } from './revision-inbox.mjs';
+
+const observe = checkpoints('generation');
 
 const lost = /Connection terminated unexpectedly/;
 
@@ -45,14 +48,24 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
     assert.equal(await protocol.expose(pool), 'published');
   }
   const observations = [];
+  const lifetimes = new Set();
   await withMember(pool, async (read) => {
-    async function check(message) {
+    async function check(label, message) {
       const row = await read();
       assert.deepEqual(row, publicRow(message));
+      if (row) lifetimes.add(row.generation_id);
+      observe(
+        label,
+        row && {
+          lifetime: [...lifetimes].indexOf(row.generation_id) + 1,
+          version: row.version,
+          role: row.role,
+        },
+      );
       observations.push(row);
     }
     await publish();
-    await check(a2);
+    await check('A published', a2);
     await allowed(pool, binding(a2));
     const oldPoint = await copy();
     const a3 = await apply(await sender.change('member'));
@@ -70,7 +83,7 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
           assert.deepEqual(
             await race(t, source, a5, b1, async () => {
               await assert.rejects(protocol.expose(pool), { code: '55000' });
-              await check(a2);
+              await check('A retirement pending', a2);
             }),
             ['applied', 'applied'],
           );
@@ -79,16 +92,16 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
           await assert.rejects(protocol.replicate(await copy()), { code: '55000' });
         });
         await publish();
-        await check(b1);
+        await check('B issued', b1);
         await denied(pool, binding(b1));
         assert.equal(await deliver(source, retry(a2)), 'generation');
-        await check(b1);
+        await check('A retry rejected', b1);
       },
     );
 
     const b2 = await apply(await sender.change('admin'));
     await publish();
-    await check(b2);
+    await check('B promoted', b2);
     await allowed(pool, binding(b2));
     await denied(pool, binding(a2));
     const b3 = await sender.retire();
@@ -102,7 +115,7 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
           afterRead: async () => {
             await apply(b3);
             await publish();
-            await check(b3);
+            await check('B retired', b3);
             await denied(pool, binding(b2));
             await sender.assertRevoked(approvalA);
             await sender.assertRevoked(approvalB);
@@ -118,12 +131,12 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
               await deliver(source, retry(c1, { previousGenerationId: a1.payload.generationId })),
               'generation',
             );
-            assert.deepEqual(await race(t, source, c1, retry(a2), () => check(b3)), [
-              'applied',
-              'generation',
-            ]);
+            assert.deepEqual(
+              await race(t, source, c1, retry(a2), () => check('C issuance pending', b3)),
+              ['applied', 'generation'],
+            );
             await publish();
-            await check(c1);
+            await check('C issued', c1);
             await denied(pool, binding(c1));
             c2 = await apply(await sender.change('admin'));
             await denied(pool, binding(c1));
@@ -132,19 +145,21 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
             await assert.rejects(
               protocol.decide(point.target, (db) =>
                 onArchive((observer) =>
-                  disconnect(t, db, observer, true, 'decision', () => check(c1)),
+                  disconnect(t, db, observer, true, 'decision', () =>
+                    check('C decision reply lost', c1),
+                  ),
                 ),
               ),
               lost,
             );
             assert.equal(await protocol.expose(pool), 'published');
-            await check(c2);
+            await check('C promoted', c2);
           },
         });
         assert.equal(late, 'stale');
         await assert.rejects(protocol.replicate(oldPoint), /Stale recovery point/);
         await assert.rejects(protocol.decide(oldPoint.target), /Superseded decision/);
-        await check(c2);
+        await check('late B publication', c2);
       },
     );
 
@@ -164,7 +179,8 @@ test('P08-16 reuse one business ID across independent generations', async (t) =>
       );
       assert.deepEqual(await copy(), point);
       assert.equal(point.target.end, 8);
-      await check(c2);
+      observe('post-backup events', point.target.end);
+      await check('C after old messages', c2);
       t.diagnostic(
         'same member ID, three distinct generations, final v2 admin, post-backup events=8',
       );

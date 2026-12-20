@@ -1,0 +1,6 @@
+{"key":"withdraw","commands":["approve","waitDelete","commitDelete","reissue","execute"]}
+{"key":"replace","commands":["approve","waitReplace","commitReplace","execute"]}
+{"key":"rollback","commands":["approve","waitDelete","rollbackDelete","replay"]}
+{"key":"before-lookup","commands":["approve","waitGrant","replaceBeforeLookup"]}
+{"key":"worker-commit","commands":["approve","waitEvent","waitWithdrawal","finish","replay","reissue","replay"]}
+{"key":"worker-rollback","commands":["approve","waitEvent","waitWithdrawal","fail","execute","reissue","execute"]}

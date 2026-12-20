@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { onArchive } from './durable-archive.mjs';
 import { check, dispatch, jobs, policies, quarantinePending } from './external-dispatch.mjs';
 import { changed, send } from './external-provider.mjs';
+
+const observe = checkpoints('external-restore');
 
 test('P08-21 retry from durable intents after losing A and restarting B', async (t) => {
   assert.equal(process.env.P08_ARCHIVE_URL, undefined);
@@ -18,8 +21,8 @@ test('P08-21 retry from durable intents after losing A and restarting B', async 
 
   // Dispatch decisions use only B's durable sender records. No test trace
   // or provider-side status lookup helps the sender decide whether to retry.
-  assert.equal(await quarantinePending(), 6);
-  assert.equal(await quarantinePending(), 0);
+  assert.equal(observe('quarantine', await quarantinePending()), 6);
+  assert.equal(observe('quarantine again', await quarantinePending()), 0);
   for (const scenario of Object.keys(policies)) {
     for (const job of await jobs(scenario)) {
       assert.equal(
@@ -27,6 +30,10 @@ test('P08-21 retry from durable intents after losing A and restarting B', async 
         scenario === 'race' ? 'done' : job.policy === 'quarantine' ? 'unknown' : 'started',
       );
       const reply = await dispatch(job.reference);
+      observe('dispatch ' + scenario + ' ' + job.kind, {
+        state: job.state,
+        http: reply?.status ?? null,
+      });
       if (scenario === 'lost' || scenario === 'crash') assert.equal(reply.status, 200);
       else if (scenario === 'blind') assert.equal(reply.status, 201);
       else assert.equal(reply, undefined);
@@ -41,18 +48,36 @@ test('P08-21 retry from durable intents after losing A and restarting B', async 
         const ids = await check(job, 1, 'done', count);
         if (scenario !== 'race') restored[job.reference] = ids;
         const conflict = await send(changed(job));
+        observe('verify ' + scenario + ' ' + job.kind, {
+          effects: ids.length,
+          attempts: job.attempts,
+          conflict: conflict.status,
+        });
         assert.deepEqual(conflict, { status: 409, body: 'CONTENT_CONFLICT' });
         assert.deepEqual(await check(job, 1, 'done', count), ids);
       }
     }
   });
   await t.test('blind retry repeats all three effects', async () => {
-    for (const job of await jobs('blind')) restored[job.reference] = await check(job, 2, 'done', 2);
+    for (const job of await jobs('blind')) {
+      const ids = await check(job, 2, 'done', 2);
+      restored[job.reference] = ids;
+      observe('blind ' + job.kind, {
+        effects: ids.length,
+        state: job.state,
+        attempts: job.attempts,
+      });
+    }
   });
   await t.test('legacy quarantine prevents resends but cannot guarantee completion', async () => {
     for (const scenario of ['accepted', 'absent']) {
       for (const job of await jobs(scenario)) {
         restored[job.reference] = await check(job, scenario === 'accepted' ? 1 : 0, 'unknown', 1);
+        observe('verify ' + scenario + ' ' + job.kind, {
+          effects: restored[job.reference].length,
+          state: job.state,
+          attempts: job.attempts,
+        });
       }
     }
   });

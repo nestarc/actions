@@ -5,6 +5,9 @@ import { deliver, redeliver } from './delivery-http.mjs';
 import { sender } from './delivery.mjs';
 import { checkFirst, eraseOriginals, evidence, receiptReceiver } from './receipt-fixture.mjs';
 import { checkpoint, contents, mix, rebuildFromInbox, recoveryGate, restore } from './restore.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
+
+const observe = checkpoints('restore');
 
 // History, effect receipt, completed Inbox. Expected history counts for independent retries.
 const matrix = [
@@ -29,14 +32,22 @@ async function mixed(t, before, after, bits) {
   return inbox;
 }
 
-async function blocked(gate, stage, message) {
+async function blocked(op, gate, stage, message) {
   const original = await contents(stage.pool);
   await assert.rejects(gate.promote(stage), /Unverified recovery point/);
-  assert.deepEqual(await redeliver(gate, message, 503), { unavailable: true });
+  const result = await redeliver(gate, message, 503);
+  assert.deepEqual(result, { unavailable: true });
   assert.deepEqual(await contents(stage.pool), original);
+  const state = await evidence(stage.pool);
+  observe(op + '/blocked', {
+    unavailable: result.unavailable,
+    history: state.history,
+    receipts: state.receipts.length,
+    inbox: state.inbox,
+  });
 }
 
-async function checkRetries(gate, stage, message, retained = true) {
+async function checkRetries(op, gate, stage, message, retained = true) {
   const initial = await evidence(stage.pool);
   const hashes = await contents(stage.pool);
   assert.equal(initial.receipts.length, 1);
@@ -62,7 +73,16 @@ async function checkRetries(gate, stage, message, retained = true) {
   assert.equal(rejected.writes, 0);
   assert.equal(stage.rejections.get(rejected.receipt.id), 'EFFECT_CONFLICT');
   assert.equal(rejected.rows.find((row) => row.id === rejected.receipt.id).status, 'DEAD');
-  assert.deepEqual(await evidence(stage.pool), { ...initial, inbox: 3 });
+  const final = await evidence(stage.pool);
+  assert.deepEqual(final, { ...initial, inbox: 3 });
+  observe(op + '/retries', {
+    same: same.receipt.kind,
+    replacement: replacement.receipt.kind,
+    writes: same.writes + replacement.writes + rejected.writes,
+    conflict: stage.rejections.get(rejected.receipt.id),
+    history: final.history,
+    inbox: final.inbox,
+  });
   assert.equal((await contents(stage.pool)).member_history, hashes.member_history);
 }
 
@@ -93,7 +113,9 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
           let published = 0;
           await outbox.poll(() => published++);
           assert.equal(published, 0);
-          assert.equal((await evidence(stage.pool)).history, 0);
+          const { history } = await evidence(stage.pool);
+          assert.equal(history, 0);
+          observe('stale/poll', { published, history });
           t.diagnostic(
             'old backup matched old manifest, SENT poll published=0, history=0 before explicit replay',
           );
@@ -106,6 +128,11 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
         assert.equal(result.writes, expected - initial.history);
         assert.equal(final.applied - initial.applied, result.writes);
         assert.equal(final.history, expected);
+        observe('control/' + bits + (newId ? '/new' : '/same'), {
+          claims: result.claims,
+          writes: result.writes,
+          history: final.history,
+        });
         assert.equal(result.rows.find((row) => row.id === result.receipt.id).status, 'COMPLETED');
         t.diagnostic(
           `HTTP 204, history=${final.history}, writes=${result.writes}, ${['omission', 'one', 'duplicate'][expected]}`,
@@ -117,12 +144,12 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
       const gate = recoveryGate(target);
       let stage = await mixed(t, before, after, bits);
       if (bits !== '111') {
-        await blocked(gate, stage, message);
+        await blocked('recover/' + bits, gate, stage, message);
         stage = await receiptReceiver(t);
         await restore(stage.pool, target, after.archive);
       }
       await gate.promote(stage);
-      await checkRetries(gate, stage, message);
+      await checkRetries('recover/' + bits, gate, stage, message);
       t.diagnostic(
         `initial=${bits}, rebuilt=${bits !== '111'}, history=1, retry writes=0, conflict=DEAD`,
       );
@@ -135,7 +162,7 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
       async (t) => {
         const stage = await mixed(t, before, after, bits);
         const gate = recoveryGate(target);
-        await blocked(gate, stage, message);
+        await blocked('rebuild/' + bits, gate, stage, message);
         const initial = await evidence(stage.pool);
         await rebuildFromInbox(stage.pool, target);
         const repaired = await evidence(stage.pool);
@@ -145,7 +172,7 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
         await rebuildFromInbox(stage.pool, target);
         assert.deepEqual(await evidence(stage.pool), repaired);
         await gate.promote(stage);
-        await checkRetries(gate, stage, message);
+        await checkRetries('rebuild/' + bits, gate, stage, message);
       },
     );
   }
@@ -156,7 +183,7 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
     const original = await evidence(stage.pool);
     await assert.rejects(rebuildFromInbox(stage.pool, target), /does not match recovery point/);
     assert.deepEqual(await evidence(stage.pool), original);
-    await blocked(recoveryGate(target), stage, message);
+    await blocked('conflicting-receipt', recoveryGate(target), stage, message);
   });
 
   await t.test('only one verified database can open for traffic', async (t) => {
@@ -167,7 +194,11 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
     const winner = results.findIndex((r) => r.status === 'fulfilled');
     assert.notEqual(winner, -1);
     assert.equal(results[1 - winner].reason.message, 'Receiver already open');
-    await checkRetries(gate, stages[winner], message);
+    observe('competing/promotions', {
+      opened: results.filter((r) => r.status === 'fulfilled').length,
+      rejected: results[1 - winner].reason.message,
+    });
+    await checkRetries('competing', gate, stages[winner], message);
     assert.deepEqual(await contents(stages[1 - winner].pool), target.hashes);
   });
 
@@ -181,12 +212,12 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
       rebuildFromInbox(stage.pool, retired.manifest),
       /one recoverable completion/,
     );
-    await blocked(recoveryGate(target), stage, message);
+    await blocked('retired-at-commit', recoveryGate(target), stage, message);
     const gate = recoveryGate(retired.manifest);
     const obsolete = await mixed(t, before, after, '111');
-    await blocked(gate, obsolete, message);
+    await blocked('obsolete-at-retirement', gate, obsolete, message);
     await gate.promote(stage);
-    await checkRetries(gate, stage, message, false);
+    await checkRetries('retired', gate, stage, message, false);
   });
 
   await t.test(
@@ -194,13 +225,17 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
     async (t) => {
       const stage = await receiptReceiver(t);
       const gate = recoveryGate(target);
-      for (const archive of [undefined, before.archive, after.archive.subarray(1)]) {
+      for (const [label, archive] of [
+        ['missing', undefined],
+        ['stale', before.archive],
+        ['altered', after.archive.subarray(1)],
+      ]) {
         await assert.rejects(restore(stage.pool, target, archive), /mismatched recovery archive/);
-        await blocked(gate, stage, message);
+        await blocked('archive/' + label, gate, stage, message);
       }
       assert.deepEqual(await contents(stage.pool), before.manifest.hashes);
       await restore(stage.pool, target, after.archive);
-      await blocked(recoveryGate(undefined), stage, message);
+      await blocked('missing-target', recoveryGate(undefined), stage, message);
     },
   );
 
@@ -216,7 +251,7 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
       if (table === 'nestarc_inbox') {
         await assert.rejects(rebuildFromInbox(stage.pool, target), /Unverified Inbox/);
       }
-      await blocked(recoveryGate(target), stage, message);
+      await blocked('changed/' + table, recoveryGate(target), stage, message);
     });
   }
 
@@ -241,11 +276,11 @@ test('P08-11 PostgreSQL logical backup and receiver recovery', async (t) => {
     );
     assert.deepEqual(await contents(stage.pool), before.manifest.hashes);
     assert.equal((await evidence(stage.pool)).applied, 0);
-    await blocked(gate, stage, message);
+    await blocked('restore-failure', gate, stage, message);
     await stage.pool.query('DROP TRIGGER at_commit ON member_history');
     await restore(stage.pool, target, after.archive);
     await gate.promote(stage);
-    await checkRetries(gate, stage, message);
+    await checkRetries('restore-failure', gate, stage, message);
   });
 
   await outbox.replay();

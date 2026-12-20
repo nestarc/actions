@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { offline, setupArchive } from './archive-fixture.mjs';
 import { disconnect } from './catchup-faults.mjs';
 import { initialize, onArchive, snapshot } from './durable-archive.mjs';
@@ -10,6 +11,8 @@ import { checkpoint } from './restore.mjs';
 import { archiveCompleted, confirm, installVisibility, stream } from './visibility.mjs';
 import { withReader } from './visibility-reader.mjs';
 import { enqueue, processWave } from './visibility-workers.mjs';
+
+const observe = checkpoints('visibility');
 
 const lost = /Connection terminated unexpectedly/;
 const offlineError = { code: '55000' };
@@ -66,6 +69,12 @@ test('P08-14 public reads during concurrent processing and archive faults', asyn
         }
       }
       assert.equal(await get('/history/absent'), null);
+      observe(label, {
+        local: journal.length,
+        prepared: states.filter((r) => r.state === 'PREPARED').length,
+        confirmed: states.filter((r) => r.state === 'CONFIRMED').length,
+        public: count,
+      });
       observations.push({ label, count, list, details });
       t.diagnostic(
         `${label} PENDING=${64 - local} PREPARED=${local - visible} CONFIRMED=${visible} public=${count}`,
@@ -244,6 +253,11 @@ test('P08-14 public reads during concurrent processing and archive faults', asyn
       'SELECT tenant_id,action_id,member_id,role FROM member_history',
     );
     assert.equal(raw.length, 56);
+    observe('raw control during outage', {
+      raw: raw.length,
+      sampled: liveReads.length > 0,
+      stable: liveReads.every((rows) => rows.length === observations.at(-1).count),
+    });
     writeFileSync(
       process.env.P08_OBSERVATIONS,
       JSON.stringify({ remote, observations, liveReads, raw }),

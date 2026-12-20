@@ -5,6 +5,9 @@ import { deliver, redeliver } from './delivery-http.mjs';
 import { route, sender } from './delivery.mjs';
 import { race } from './effect-workers.mjs';
 import { checkSingle, effectReceiver, effects, effectWriter, historyEffect } from './effects.mjs';
+import { checkpoints } from './frozen/checkpoints.mjs';
+
+const observe = checkpoints('effects');
 
 async function forget(inbox, result) {
   const { rows } = await inbox.pool.query(
@@ -40,6 +43,8 @@ for (const keyed of [false, true]) {
       completed(first, 1);
       await outbox.check('PENDING', 1, first.error);
       const before = await checkSingle(inbox, first.message, first.receipt.id);
+      const scenario = (keyed ? 'keyed/' : 'control/') + name;
+      observe(scenario + '/drop', { writes: first.writes, applied: before.totals[0].applied });
       if (remove) await forget(inbox, first);
       assert.deepEqual(await effects(inbox.pool), before);
 
@@ -70,6 +75,13 @@ for (const keyed of [false, true]) {
       }
       await outbox.replay();
       await outbox.check('SENT', 1, first.error);
+      observe(scenario + '/retry', {
+        writes: retry.writes,
+        newId: retry.message.messageId !== first.message.messageId,
+        receipts: rows.length,
+        history: after.history.length,
+        applied: after.totals[0].applied,
+      });
       t.diagnostic(
         `keyed=${keyed}, deleted=${remove}, newId=${rekey}, ` +
           `retry=${retry.receipt.kind}, applied=${after.totals[0].applied}, writers=${after.history.map((r) => r.writer)}`,
@@ -84,6 +96,7 @@ test('SENT event, repeated receipt deletion and archived messages with changing 
   const original = await deliver(outbox, inbox, 'ack');
   const before = await checkSingle(inbox, original.message, original.receipt.id);
   let previous = original;
+  let replay = 0;
   for (const messageId of [
     original.message.messageId,
     randomUUID(),
@@ -95,7 +108,13 @@ test('SENT event, repeated receipt deletion and archived messages with changing 
     const retry = await redeliver(inbox, message);
     completed(retry, 0);
     assert.notEqual(retry.receipt.id, previous.receipt.id);
-    assert.deepEqual(await effects(inbox.pool), before);
+    const after = await effects(inbox.pool);
+    assert.deepEqual(after, before);
+    observe('archive/' + ++replay, {
+      newId: messageId !== original.message.messageId,
+      writes: retry.writes,
+      applied: after.totals[0].applied,
+    });
     previous = { ...retry, message };
   }
   await outbox.check('SENT', 0);
@@ -120,6 +139,12 @@ test('limit: removing both the receipt and its business key permits another incr
   assert.notEqual(after.history[0].writer, before.history[0].writer);
   assert.equal(after.totals[0].applied, 2);
   assert.equal(after.totals[0].writer, after.history[0].writer);
+  observe('delete-both/retry', {
+    removed: removed.rowCount,
+    writes: retry.writes,
+    history: after.history.length,
+    applied: after.totals[0].applied,
+  });
   await outbox.check('SENT', 0);
   t.diagnostic('business key deleted, history=1, applied=2');
 });
@@ -130,7 +155,13 @@ test('rollback after both writes frees the business key for a real Outbox retry'
   const failed = await deliver(outbox, inbox, 'rollback');
   assert.equal(failed.writes, 1);
   assert.equal(failed.rows[0].status, 'RETRYABLE');
-  assert.deepEqual(await effects(inbox.pool), { history: [], totals: [] });
+  const rolledBack = await effects(inbox.pool);
+  assert.deepEqual(rolledBack, { history: [], totals: [] });
+  observe('rollback/abort', {
+    status: failed.rows[0].status,
+    staged: failed.writes,
+    history: rolledBack.history.length,
+  });
   await outbox.check('PENDING', 1, failed.error);
 
   const recovered = await deliver(outbox, inbox, 'drop');
@@ -141,7 +172,13 @@ test('rollback after both writes frees the business key for a real Outbox retry'
   const before = await checkSingle(inbox, recovered.message, recovered.receipt.id);
   await outbox.check('PENDING', 2, recovered.error);
   await forget(inbox, recovered);
-  completed(await deliver(outbox, inbox, 'new-id'), 0);
+  const retry = await deliver(outbox, inbox, 'new-id');
+  completed(retry, 0);
+  observe('rollback/recover', {
+    attempts: recovered.rows[0].attempt_count,
+    applied: before.totals[0].applied,
+    retryWrites: retry.writes,
+  });
   assert.deepEqual(await effects(inbox.pool), before);
   await outbox.check('SENT', 2, recovered.error);
 });
@@ -166,9 +203,12 @@ test('a new receipt with conflicting role or member is rejected after deletion',
       [rejected.receipt.id],
     );
     assert.deepEqual(rows, [{ status: 'DEAD', last_error_code: 'PERMANENT_ERROR' }]);
+    observe('conflict/' + Object.keys(change)[0], rows[0]);
     assert.deepEqual(await effects(inbox.pool), before);
   }
-  completed(await redeliver(inbox, original.message), 0);
+  const valid = await redeliver(inbox, original.message);
+  completed(valid, 0);
+  observe('conflict/valid', { claims: valid.claims, writes: valid.writes });
   assert.deepEqual(await effects(inbox.pool), before);
   await outbox.check('SENT', 0);
 });
@@ -214,8 +254,14 @@ test('each key component independently admits a distinct effect', async (t) => {
       },
     );
     assert.deepEqual(writes, [1, 0]);
+    observe(
+      'distinct/' +
+        (tenant !== scope.id ? 'tenant' : actionId !== payload.actionId ? 'action' : 'type'),
+      writes,
+    );
   }
   const { history, totals } = await effects(inbox.pool);
+  observe('distinct/totals', { history: history.length, applied: totals.map((r) => r.applied) });
   assert.equal(history.length, keys.length);
   assert.deepEqual(
     new Set(history.map((r) => [r.tenant_id, r.action_id, r.effect_type])),
@@ -232,7 +278,8 @@ test('each key component independently admits a distinct effect', async (t) => {
 
 for (const count of [2, 8, 20]) {
   for (const rollback of [false, true]) {
-    test(`${count} competing Inbox workers, first writer ${rollback ? 'rolls back' : 'commits'}`, (t) =>
-      race(t, count, rollback));
+    test(`${count} competing Inbox workers, first writer ${rollback ? 'rolls back' : 'commits'}`, async (t) => {
+      observe(`race/${count}/${rollback ? 'rollback' : 'commit'}`, await race(t, count, rollback));
+    });
   }
 }

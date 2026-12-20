@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { checkpoints } from './frozen/checkpoints.mjs';
 import { offline, setupArchive } from './archive-fixture.mjs';
 import { receiver } from './delivery.mjs';
 import { onArchive } from './durable-archive.mjs';
@@ -18,6 +19,8 @@ import { generationSender } from './generation-sender.mjs';
 import { installGenerations } from './generation-state.mjs';
 import { deliver } from './revision-inbox.mjs';
 
+const observe = checkpoints('gaps');
+
 test('P08-20 / reconcile a silent tail and out-of-order generation changes', async (t) => {
   await setupArchive(t);
   const source = await receiver(t);
@@ -31,7 +34,11 @@ test('P08-20 / reconcile a silent tail and out-of-order generation changes', asy
   const base = await backup(pool);
   await startExport(base);
   const scan = (options) => reconcile(source, base, options);
-  assert.deepEqual(await scan(), { start: 0, end: 0, publication: 'published' });
+  assert.deepEqual(observe('scan baseline', await scan()), {
+    start: 0,
+    end: 0,
+    publication: 'published',
+  });
   const a3 = await sender.change('member');
   const a4 = await sender.change('admin');
   const a5 = await sender.retire();
@@ -43,11 +50,11 @@ test('P08-20 / reconcile a silent tail and out-of-order generation changes', asy
 
   await withMember(pool, async (read) => {
     await t.test('completed Inbox receipts do not imply applied business versions', async () => {
-      assert.equal(await deliver(source, a4), 'gap');
-      assert.equal(await deliver(source, b1), 'generation');
-      assert.equal(await deliver(source, retry(a4)), 'gap');
-      assert.equal(await deliver(source, a3), 'applied');
-      assert.equal(await position(), 1);
+      assert.equal(observe('deliver a4', await deliver(source, a4)), 'gap');
+      assert.equal(observe('deliver b1', await deliver(source, b1)), 'generation');
+      assert.equal(observe('deliver retry(a4)', await deliver(source, retry(a4))), 'gap');
+      assert.equal(observe('deliver a3', await deliver(source, a3)), 'applied');
+      assert.equal(observe('prefix after out-of-order delivery', await position()), 1);
       assert.deepEqual(await read(), publicRow(a2));
     });
     await t.test(
@@ -63,7 +70,7 @@ test('P08-20 / reconcile a silent tail and out-of-order generation changes', asy
           await assert.rejects(scan(), /digest mismatch/);
           await db.query('UPDATE producer_log SET body=$1 WHERE seq=3', [row.body]);
         });
-        assert.equal(await position(), 1);
+        assert.equal(observe('prefix after bad producer copies', await position()), 1);
         assert.deepEqual(await read(), publicRow(a2));
       },
     );
@@ -78,7 +85,7 @@ test('P08-20 / reconcile a silent tail and out-of-order generation changes', asy
           }),
           /Scanner interrupted/,
         );
-        assert.equal(await position(), 3);
+        assert.equal(observe('interrupt during scan', await position()), 3);
         await denied(pool, binding(a2));
         assert.deepEqual(await read(), publicRow(a2));
         const results = await Promise.all([scan(), scan()]);
@@ -89,11 +96,12 @@ test('P08-20 / reconcile a silent tail and out-of-order generation changes', asy
             { start: 5, end: 5, publication: 'duplicate' },
           ],
         );
+        observe('two scanners', results);
         assert.deepEqual(await read(), publicRow(b2));
         await allowed(pool, binding(b2));
         await denied(pool, binding(a2));
-        assert.equal(await deliver(source, retry(a5)), 'generation');
-        assert.equal(await position(), 5);
+        assert.equal(observe('deliver retry(a5)', await deliver(source, retry(a5))), 'generation');
+        assert.equal(observe('after old deletion', await position()), 5);
       },
     );
     await t.test(
@@ -114,8 +122,11 @@ test('P08-20 / reconcile a silent tail and out-of-order generation changes', asy
           }),
           /Stop before publication/,
         );
-        assert.equal(await position(), 7);
-        assert.equal((await protocol.readArchive()).decision.end, 5);
+        assert.equal(observe('stop before publication', await position()), 7);
+        assert.equal(
+          observe('certified before loss', (await protocol.readArchive()).decision.end),
+          5,
+        );
         assert.deepEqual(await read(), publicRow(b2));
         await denied(pool, binding(b2));
       },
