@@ -33,6 +33,19 @@ This starts a disposable PostgreSQL 16 container using Docker. Alternatively, po
 
 In the [role change example](https://github.com/nestarc/actions/blob/v0.2.0/examples/role-change.cjs), two tenants share the same member ID. Only the selected tenant changes from `member` to `admin`. Twenty concurrent execution requests return the same receipt. A failed ledger event rolls back the role change, the domain event and the approval consumption.
 
+### Review a release in a standalone worker
+
+The [release review example](examples/release-review.cjs) uses one handler in
+both a NestJS host and a Node.js worker. Run `npm run test:postgres` to try the
+[handoff](tests/postgres/release-review.spec.cjs) in a disposable schema. The
+host approves a specific package version and digest. Two workers without NestJS
+then execute the same action ID. Both receive the same receipt and the host
+can retrieve it with `get`. A changed artifact requires a new review.
+
+The worker only records the review in PostgreSQL. It has no publish step.
+The test uses fixed identities and a single test grant. A deployed host must
+resolve the original delegation and check live permissions for each phase.
+
 ## Preserve approval continuity
 
 The [role-change example](https://github.com/nestarc/actions/blob/v0.2.0/examples/role-change.cjs) uses the optional `bindApproval` helper. The host authenticates the reviewer separately. Its authorization policy checks current authority, locks the relevant rows through commit and supplies the permission issuance ID from the locked reviewer row. Give each new grant a fresh ID, including after reactivation or reassignment.

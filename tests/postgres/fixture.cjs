@@ -1,9 +1,6 @@
 const { Pool } = require('pg');
 const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
-const { ActionsService } = require('@nestarc/actions');
-const { PostgresActionStore } = require('@nestarc/actions/postgres');
-const { RoleChange, authorize, setup } = require('../../examples/role-change.cjs');
 
 const actor = {
   tenantId: 'tenant-a',
@@ -57,6 +54,10 @@ function runtimePool(schema) {
 }
 
 async function fixture(t, { legacy = false } = {}) {
+  // Standalone workers can reuse runtimePool without loading the NestJS application.
+  const { ActionsService } = require('@nestarc/actions');
+  const { PostgresActionStore } = require('@nestarc/actions/postgres');
+  const { RoleChange, authorize, setup } = require('../../examples/role-change.cjs');
   const schema = 'actions_' + randomUUID().replaceAll('-', '');
   const role = schema + '_app';
   const owner = new Pool({
