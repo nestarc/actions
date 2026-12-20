@@ -76,7 +76,7 @@ The runner uses ephemeral loopback ports and drops its receiver databases.
 
 The [dependency setup](delivery-deps.mjs) combines temporary copies of the
 [Prisma example lock](../../examples/prisma/package-lock.json) and the
-[Inbox entry in the Nest 11 fixture](../../test/consumers/nest11/package-lock.json).
+[Inbox entry in the Nest 11 fixture](../../tests/consumers/nest11/package-lock.json).
 The runs used Node.js 24.23.0, Actions 0.1.0 from the local build, Outbox
 0.5.0, Inbox 0.2.0 and Prisma 7.10.1. The first run may need network access
 for npm and Prisma. With those artifacts cached the runs used

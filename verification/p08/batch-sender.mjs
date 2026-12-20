@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { actor, fixture, name, reviewer } from '../../test/postgres/fixture.cjs';
+import { actor, fixture, name, reviewer } from '../../tests/postgres/fixture.cjs';
 import { installCandidate } from './candidate.mjs';
 import { envelope, installOutbox, route } from './delivery.mjs';
 

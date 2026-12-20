@@ -68,12 +68,12 @@ without the earlier host checks.
 
 ## Evidence
 
-Run `npm run verify:p08-23` from the repository root. The [consumer test](packed.test.mjs)
+Run `npm run verify:p08-23` from the repository root. The [consumer test](packed.integration.mjs)
 packs the current build, checks the archive excludes verification files,
 and replaces the Prisma example's workspace link with this archive and
 its SHA-512 integrity value in a temporary copy of the lockfile. It verifies
 module resolution in the isolated install. A disposable PostgreSQL 16
-server runs the [migration and concurrency tests](adoption.test.mjs).
+server runs the [migration and concurrency tests](adoption.integration.mjs).
 
 - A legacy approval failed closed. The runtime role could not insert a
   binding after approval, even within the right tenant. An approved and subsequently revoked

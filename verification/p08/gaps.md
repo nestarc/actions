@@ -6,8 +6,8 @@ The receiver recovered all ten post-backup changes in order, retained the
 deletion and rejected attempts to use earlier grants.
 
 Run `npm run verify:p08-20` with the [delivery prerequisites](delivery.md#reproduce).
-Two disposable PostgreSQL servers run the [source test](gaps.test.mjs) and
-the [recovery test](gaps-restore.test.mjs) in different processes.
+Two disposable PostgreSQL servers run the [source test](gaps.integration.mjs) and
+the [recovery test](gaps-restore.integration.mjs) in different processes.
 
 ## Detection and repair
 

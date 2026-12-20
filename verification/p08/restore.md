@@ -8,7 +8,7 @@ deletion.
 
 ## What went wrong
 
-The [test](restore.test.mjs) commits one real Actions role change, publishes it
+The [test](restore.integration.mjs) commits one real Actions role change, publishes it
 through Outbox and receives it over HTTP using the [P08-10 handler](effect-receipts.md).
 The sender remains intact with the message marked `SENT`. The receiver stores
 one history row, one effect receipt and one completed Inbox record together.
@@ -96,7 +96,7 @@ row and zero extra writes across 80 retries.** A separate 15 cases recovered
 `001`, `011` or `101` from the verified Inbox without using the complete
 archive for repair.
 
-The [runner](../../scripts/test-postgres.mjs) always uses a disposable Docker
+The [runner](../../scripts/check-postgres.mjs) always uses a disposable Docker
 server for this experiment. It ignores `ACTIONS_TEST_DATABASE_URL`, runs
 the server's own `pg_dump` and `pg_restore`, and keeps archives in memory.
 Use the [P08-7 prerequisites](delivery.md#reproduce) and run

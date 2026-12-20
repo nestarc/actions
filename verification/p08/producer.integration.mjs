@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkpoints } from './frozen/checkpoints.mjs';
-import { actor, name, reviewer } from '../../test/postgres/fixture.cjs';
+import { actor, name, reviewer } from '../../tests/postgres/fixture.cjs';
 import { setupArchive, offline } from './archive-fixture.mjs';
 import { buildCandidate } from './candidate.mjs';
 import { initialize, publish } from './durable-archive.mjs';

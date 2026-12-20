@@ -16,11 +16,11 @@ export function prepareAdoption(dir) {
   assert.equal(typeof require('@nestarc/actions/postgres').bindApproval, 'function');
   require.resolve('@nestarc/actions/sql/003-approval-bindings.sql');
 
-  const entry = 'verification/p08/adoption.test.mjs';
+  const entry = 'verification/p08/adoption.integration.mjs';
   for (const file of [
     entry,
     'examples/role-change.cjs',
-    'test/postgres/fixture.cjs',
+    'tests/postgres/fixture.cjs',
     'verification/p08/legacy-messages.mjs',
     'verification/p08/generation-state.mjs',
     'verification/p08/revision-state.mjs',

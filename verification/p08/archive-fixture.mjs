@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Client } from 'pg';
-import { testDatabaseUrl } from '../../test/postgres/fixture.cjs';
+import { testDatabaseUrl } from '../../tests/postgres/fixture.cjs';
 import { archiveName, installArchive, onArchive } from './durable-archive.mjs';
 
 export async function setupArchive(t) {

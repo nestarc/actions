@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { actor, fixture, input, name, reviewer } from '../../test/postgres/fixture.cjs';
+import { actor, fixture, input, name, reviewer } from '../../tests/postgres/fixture.cjs';
 import { installCandidate } from './candidate.mjs';
 
 const permission = [actor.tenantId, reviewer.approverId, 'members.approveRole'];

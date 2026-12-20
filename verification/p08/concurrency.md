@@ -5,7 +5,7 @@ locks that permission.** Once the worker holds the shared row lock, withdrawal
 waits for the worker to commit or roll back. Starting the execution request
 first does not guarantee it gets that lock.
 
-The [test](concurrency.test.mjs) runs the [issuance ID policy](candidate.mjs)
+The [test](concurrency.integration.mjs) runs the [issuance ID policy](candidate.mjs)
 through the actual Actions service and PostgreSQL adapter. It removes the
 approver's permission row. The action itself stays approved unless it commits.
 An explicit decision to revoke an action is a different operation.

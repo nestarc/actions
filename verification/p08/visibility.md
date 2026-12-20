@@ -77,7 +77,7 @@ history, receipt, Inbox completion, journal entry and `PREPARED` row share
 the handler's transaction ID. The stream counter and test insert counter
 serialize the final writes. Eight messages remain queued at source loss.
 
-The [source test](visibility.test.mjs) checks the list, count, all 64 detail
+The [source test](visibility.integration.mjs) checks the list, count, all 64 detail
 requests and one unknown ID at 22 checkpoints. It also issues continuous
 list requests during the last wave. Selected checkpoints per run follow.
 
@@ -105,13 +105,13 @@ are reverted before normal replication resumes.
 
 ## Recovering without the source
 
-The [runner](../../scripts/test-postgres.mjs) checks two distinct PostgreSQL
+The [runner](../../scripts/check-postgres.mjs) checks two distinct PostgreSQL
 servers and uses separate volumes. The source fixtures close without
 draining the backlog. The runner removes A and its volume, sends `SIGKILL`
 to B, then restarts B with its volume intact. B has `fsync=on` and
 `synchronous_commit=on`.
 
-A [new process](visibility-restore.test.mjs) restores the empty base from B
+A [new process](visibility-restore.integration.mjs) restores the empty base from B
 with `pg_restore`, then [replays](catchup.md) the verified journal into a
 fresh database on B. The public view starts empty. Revalidation publishes
 48 rows, and repeating confirmation changes zero rows. The test checks

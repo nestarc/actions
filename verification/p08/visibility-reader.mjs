@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { Client } from 'pg';
-import { testDatabaseUrl } from '../../test/postgres/fixture.cjs';
+import { testDatabaseUrl } from '../../tests/postgres/fixture.cjs';
 
 // A separate login issues the public queries without an application-side
 // state filter. Raw relations must also be inaccessible by direct SQL.

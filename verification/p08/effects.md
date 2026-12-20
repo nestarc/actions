@@ -11,7 +11,7 @@ the local Actions build and the released Outbox and Inbox packages.
 ## Results
 
 Five runs on fresh PostgreSQL 16.16 containers passed 85 cases. The
-[paired tests](effects.test.mjs) ran each schedule five times with the key
+[paired tests](effects.integration.mjs) ran each schedule five times with the key
 and five times without it. The table counts committed increments per action,
 including the original increment.
 

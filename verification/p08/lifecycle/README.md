@@ -73,13 +73,13 @@ subsequent election, even if ownership returns to the same server.
 `stale_epoch`, `stale_candidate`, `gap_rejected` and `digest_rejected` cover
 failed checks.
 
-- The [archive experiment](../failover.test.mjs) relies on a durable witness
+- The [archive experiment](../failover.integration.mjs) relies on a durable witness
   holding owner, epoch, position and digest. Each epoch identifies exactly one
   owner. A successful verification input stands for validating the full
   chain against the trusted witness, including its base and every body.
   Missing witnesses, unavailable payloads and mismatched candidates cannot
   authorize a publication or election. The proof assumes this verifier works.
-- [Concurrent publication and election](../fencing.test.mjs) serialize the
+- [Concurrent publication and election](../fencing.integration.mjs) serialize the
   current epoch check, witness update and promotion under the witness lock.
   The model takes those atomic decisions as events. Acknowledgement occurs
   at confirmation. Reads expose only certified history. Uncertified orphan

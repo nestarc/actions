@@ -13,7 +13,7 @@ export function installDeliveryDependencies() {
   const read = (file) => JSON.parse(readFileSync(new URL(file, example), 'utf8'));
   const manifest = read('package.json');
   const lock = read('package-lock.json');
-  const nest11 = read('../../test/consumers/nest11/package-lock.json');
+  const nest11 = read('../../tests/consumers/nest11/package-lock.json');
   const inbox = nest11.packages['node_modules/@nestarc/inbox'];
   lock.packages['node_modules/@nestarc/inbox'] = inbox;
   // Actions itself is loaded from the root build by the PostgreSQL fixture.

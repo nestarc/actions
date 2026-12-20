@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { actor, input, name } from '../../test/postgres/fixture.cjs';
+import { actor, input, name } from '../../tests/postgres/fixture.cjs';
 import { reissue, setup, withdraw } from './postgres-helpers.mjs';
 import { instrument, measure } from './write-audit.mjs';
 import { checkpoints } from './frozen/checkpoints.mjs';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { ActionError } from '@nestarc/actions';
-import { actor, fixture, input, name, reviewer } from '../../test/postgres/fixture.cjs';
+import { actor, fixture, input, name, reviewer } from '../../tests/postgres/fixture.cjs';
 import { installCandidate } from './candidate.mjs';
 import { rejection } from './postgres-helpers.mjs';
 import { check, load } from './frozen/replay.mjs';

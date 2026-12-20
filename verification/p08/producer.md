@@ -9,8 +9,8 @@ replayed without another write.
 [P08-16](generation.md) recovered the receiver and built a new producer
 with a new grant deadline. Here the producer recovers the exact action
 records, reviewer bindings, grant lifetimes and Outbox state that existed
-on the lost server. The [source test](producer.test.mjs) and
-[recovery test](producer-restore.test.mjs) run in separate processes.
+on the lost server. The [source test](producer.integration.mjs) and
+[recovery test](producer-restore.integration.mjs) run in separate processes.
 
 ## Protected state
 
@@ -40,7 +40,7 @@ recovery. The gate never comes from the backup.
    executes another change.
 3. Take a second quiet cut. B refuses connections for the first publication
    attempt. After reconnecting, store the ordered journal and target in
-   a synchronous transaction. The [runner](../../scripts/test-postgres.mjs)
+   a synchronous transaction. The [runner](../../scripts/check-postgres.mjs)
    removes A and its volume, kills B with `SIGKILL` and restarts B.
 4. Use `pg_restore` on B to load the backup into a temporary schema.
    Transfer rows into a fresh host, preserving identities. Restore the

@@ -66,7 +66,7 @@ Counting only surviving receipts would have missed the duplicate.
 
 ## Method and limits
 
-The [test](retention.test.mjs) reuses the [P08-7 sender and receiver](delivery.mjs)
+The [test](retention.integration.mjs) reuses the [P08-7 sender and receiver](delivery.mjs)
 and keeps tenant, source, consumer, Outbox UUID, event type, schema version
 and original content stable for every unchanged resend. Every HTTP delivery
 uses a fresh Inbox service and Prisma client. The business table has no

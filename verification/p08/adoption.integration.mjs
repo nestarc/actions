@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bindApproval } from '@nestarc/actions/postgres';
 import { checkAuthority, installApprovalKeys } from '../../examples/role-change.cjs';
-import { actor, fixture, input, name, reviewer, sql } from '../../test/postgres/fixture.cjs';
+import { actor, fixture, input, name, reviewer, sql } from '../../tests/postgres/fixture.cjs';
 import { legacyMessages } from './legacy-messages.mjs';
 import { waitForBlock } from './postgres-helpers.mjs';
 

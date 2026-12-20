@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkpoints } from './frozen/checkpoints.mjs';
-import { name, reviewer } from '../../test/postgres/fixture.cjs';
+import { name, reviewer } from '../../tests/postgres/fixture.cjs';
 import { disconnect } from './catchup-faults.mjs';
 import { entries, onArchive } from './durable-archive.mjs';
 import { caller, loadBase, producer, recover, state, stream } from './producer.mjs';

@@ -30,7 +30,7 @@ returned no receipt because the agent lacked inspection rights.
 
 ## Fault placement
 
-The [test](recovery.test.mjs) uses the [issuance ID policy](candidate.mjs),
+The [test](recovery.integration.mjs) uses the [issuance ID policy](candidate.mjs),
 the [role-change example](../../examples/role-change.cjs) and the actual
 [PostgreSQL store](../../src/postgres/index.ts). Each [worker](recovery-worker.mjs)
 starts with its own process, service, pool and restricted database session.

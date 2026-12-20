@@ -10,7 +10,15 @@ original findings.
 
 ## Reproduce
 
-From the Actions root, use Node.js 24.23.0 from `.nvmrc`, npm, Docker,
+From the Actions root, run `node --test` before installing dependencies.
+The 28 checks in five files use only Node.js and the checked-in data. Node
+22 and 24 discover the same checks. Package tests in `tests/`, the compiled
+NestJS example and the live P08 studies run through their npm commands.
+If an older checkout still has `examples/nest12/dist/tools.test.js`, move that
+stale build output outside the repository before testing. The example now
+compiles to `tools.spec.js`.
+
+For all 23 stages, use Node.js 24.23.0 from `.nvmrc`, npm, Docker,
 a POSIX shell and local port access. The delivery and consumption tests
 install locked dependencies in temporary directories. Allow npm registry
 access or populate its cache. No sibling repository or proof tool is required.
@@ -38,7 +46,7 @@ URL to force the disposable runner for these commands.
 
 ```sh
 unset ACTIONS_TEST_DATABASE_URL P08_OUTPUT_DIR
-node --test verification/p08/model.test.mjs verification/p08/frozen/*.test.mjs verification/p08/frozen/*/*.test.mjs
+node --test
 npm run verify:p08-3
 npm run verify:p08-4
 npm run verify:p08-22

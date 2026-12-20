@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { actor } from '../../test/postgres/fixture.cjs';
+import { actor } from '../../tests/postgres/fixture.cjs';
 import { check as checkFrozen, load } from './frozen/replay.mjs';
 import {
   rejection,

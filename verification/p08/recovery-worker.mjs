@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { ActionError, ActionsService } from '@nestarc/actions';
 import { PostgresActionStore } from '@nestarc/actions/postgres';
 import { RoleChange } from '../../examples/role-change.cjs';
-import { actor, runtimePool } from '../../test/postgres/fixture.cjs';
+import { actor, runtimePool } from '../../tests/postgres/fixture.cjs';
 import { buildCandidate } from './candidate.mjs';
 
 const [schema, actionId, mode] = process.argv.slice(2);

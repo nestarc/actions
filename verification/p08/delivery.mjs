@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Client, Pool } from 'pg';
-import { actor, input, testDatabaseUrl } from '../../test/postgres/fixture.cjs';
+import { actor, input, testDatabaseUrl } from '../../tests/postgres/fixture.cjs';
 import { reissue, setup, withdraw } from './postgres-helpers.mjs';
 import { installDeliveryDependencies } from './delivery-deps.mjs';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
-import { actor, fixture } from '../../test/postgres/fixture.cjs';
+import { actor, fixture } from '../../tests/postgres/fixture.cjs';
 import { installCandidate } from './candidate.mjs';
 import { installOutbox } from './delivery.mjs';
 import { digest, ordered } from './journal.mjs';

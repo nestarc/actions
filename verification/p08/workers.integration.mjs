@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ActionError } from '@nestarc/actions';
-import { actor, input } from '../../test/postgres/fixture.cjs';
+import { actor, input } from '../../tests/postgres/fixture.cjs';
 import { buildCandidate } from './candidate.mjs';
 import { instrument, measure } from './write-audit.mjs';
 import { reissue, setup, waitForBlock, withdraw, withGate } from './postgres-helpers.mjs';

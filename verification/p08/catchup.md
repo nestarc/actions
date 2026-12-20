@@ -93,7 +93,7 @@ original deliveries minus the recorded deletion requests.
 | Connection lost after server commit | The client socket was paused before sending `COMMIT`. A second backend verified the committed transaction and target before disconnection. The client received zero completion messages. | A fresh gate verified the journal and target and skipped the writes. |
 
 The [socket faults](catchup-faults.mjs) occur consecutively on one restored
-database. The [test](catchup.test.mjs) then redelivers the 102 messages
+database. The [test](catchup.integration.mjs) then redelivers the 102 messages
 twice with their original IDs and once with new IDs. It reverses the first
 101 and delays the final retired message until after the others, plus
 250 ms. Per run, 162 copies hit existing Inbox IDs, 81 received new IDs,

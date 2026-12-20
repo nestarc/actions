@@ -66,7 +66,7 @@ Missing tools, rejected declarations and malformed trees fail the run.
 
 The [driver](postgres-driver.mjs) receives only command names. It calls the
 real Actions service with the [experimental policy](candidate.mjs) and
-PostgreSQL adapter at `READ COMMITTED`. The [test](refinement.test.mjs)
+PostgreSQL adapter at `READ COMMITTED`. The [test](refinement.integration.mjs)
 compares the resulting list of (event, reply, phase, grant) tuples to
 AnTT's list after each command.
 

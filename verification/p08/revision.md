@@ -60,7 +60,7 @@ decision. Their previous confirmed versions stayed visible throughout.
    rows, deletion markers and position. Older publishers cannot move it back.
 5. A dedicated read account sees only live rows in the confirmed view. At
    17 checkpoints the [reader](revision-reader.mjs) checks the HTTP list,
-   count, each member's detail and an unknown ID. The [source test](revision.test.mjs)
+   count, each member's detail and an unknown ID. The [source test](revision.integration.mjs)
    checks values against the actual sender messages and verifies the hidden
    deletion markers separately.
 
@@ -88,9 +88,9 @@ unconfirmed edit and hide a member whose deletion was still pending.
 
 ## Recovery and replay
 
-The [runner](../../scripts/test-postgres.mjs) removes A and its volume,
+The [runner](../../scripts/check-postgres.mjs) removes A and its volume,
 kills B with `SIGKILL` and restarts B with its retained volume. A
-[new process](revision-restore.test.mjs) reads B and rebuilds a fresh
+[new process](revision-restore.integration.mjs) reads B and rebuilds a fresh
 receiver database on B. The base digest, sequence continuity, journal
 digests and per-member revision order are checked before exposing data.
 The test also rejects copies with missing deletion events, a version gap

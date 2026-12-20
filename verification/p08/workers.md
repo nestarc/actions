@@ -16,7 +16,7 @@ reissue. [P08-23](adoption.md) closes that gap in the development build.
 
 ## Observed outcomes
 
-The [test](workers.test.mjs) runs nine schedules at each worker count. Let
+The [test](workers.integration.mjs) runs nine schedules at each worker count. Let
 **N** be the number of workers. A replacement deletes the original permission
 and inserts a fresh issuance in one transaction unless the row says otherwise.
 

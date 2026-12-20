@@ -15,6 +15,6 @@ for flag in --p08 --p08-2 --p08-4 --p08-5 --p08-6 --p08-7 --p08-8 --p08-9 --p08-
             --p08-19 --p08-20 --p08-21 --p08-23
 do
   printf '\nRunning %s\n' "$flag"
-  node scripts/test-postgres.mjs "$flag"
+  node scripts/check-postgres.mjs "$flag"
 done
 node verification/p08/frozen/report.mjs "$P08_OUTPUT_DIR"

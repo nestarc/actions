@@ -38,7 +38,7 @@ const companions = ['outbox', 'audit-log', 'tenancy', 'idempotency'];
 const registry = 'https://registry.npmjs.org/';
 const outboxPath = 'node_modules/@nestarc/outbox';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const fixtures = join(root, 'test', 'consumers');
+const fixtures = join(root, 'tests', 'consumers');
 const releases = published
   ? JSON.parse(readFileSync(join(fixtures, 'published.json'), 'utf8'))
   : null;

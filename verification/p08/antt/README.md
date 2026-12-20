@@ -96,7 +96,7 @@ successful execution enter the set. The two witnesses `normal_write` and
 ## Comparison with P08-2
 
 Each row is a checked equality between a concrete trace's replies and the
-expected list. The mapping from the [database tests](../concurrency.test.mjs)
+expected list. The mapping from the [database tests](../concurrency.integration.mjs)
 to these traces is manual. The table shows the externally relevant replies.
 
 | AnTT example            | Database order                                   | Execution outcomes                            |

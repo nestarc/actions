@@ -24,24 +24,25 @@ const catchUpTest = process.argv.includes('--p08-12');
 const restoreTest = catchUpTest || process.argv.includes('--p08-11');
 
 function testFiles() {
-  if (process.argv.includes('--p08-23')) return ['verification/p08/packed.test.mjs'];
-  if (clusterTest) return [`verification/p08/${clusterTest[1]}.test.mjs`];
-  if (twoServerTest) return [`verification/p08/${twoServerTest[1]}.test.mjs`];
-  if (catchUpTest) return ['verification/p08/catchup.test.mjs'];
-  if (restoreTest) return ['verification/p08/restore.test.mjs'];
-  if (process.argv.includes('--p08-10')) return ['verification/p08/effect-receipts.test.mjs'];
-  if (process.argv.includes('--p08-9')) return ['verification/p08/effects.test.mjs'];
-  if (process.argv.includes('--p08-8')) return ['verification/p08/retention.test.mjs'];
-  if (process.argv.includes('--p08-7')) return ['verification/p08/delivery.test.mjs'];
-  if (process.argv.includes('--p08-6')) return ['verification/p08/recovery.test.mjs'];
-  if (process.argv.includes('--p08-5')) return ['verification/p08/workers.test.mjs'];
-  if (process.argv.includes('--p08-4')) return ['verification/p08/refinement.test.mjs'];
-  if (process.argv.includes('--p08-2')) return ['verification/p08/concurrency.test.mjs'];
-  if (process.argv.includes('--p08')) return ['verification/p08/postgres.test.mjs'];
-  return readdirSync('test/postgres')
-    .filter((name) => name.endsWith('.test.cjs'))
+  if (process.argv.includes('--p08-23')) return ['verification/p08/packed.integration.mjs'];
+  if (clusterTest) return [`verification/p08/${clusterTest[1]}.integration.mjs`];
+  if (twoServerTest) return [`verification/p08/${twoServerTest[1]}.integration.mjs`];
+  if (catchUpTest) return ['verification/p08/catchup.integration.mjs'];
+  if (restoreTest) return ['verification/p08/restore.integration.mjs'];
+  if (process.argv.includes('--p08-10'))
+    return ['verification/p08/effect-receipts.integration.mjs'];
+  if (process.argv.includes('--p08-9')) return ['verification/p08/effects.integration.mjs'];
+  if (process.argv.includes('--p08-8')) return ['verification/p08/retention.integration.mjs'];
+  if (process.argv.includes('--p08-7')) return ['verification/p08/delivery.integration.mjs'];
+  if (process.argv.includes('--p08-6')) return ['verification/p08/recovery.integration.mjs'];
+  if (process.argv.includes('--p08-5')) return ['verification/p08/workers.integration.mjs'];
+  if (process.argv.includes('--p08-4')) return ['verification/p08/refinement.integration.mjs'];
+  if (process.argv.includes('--p08-2')) return ['verification/p08/concurrency.integration.mjs'];
+  if (process.argv.includes('--p08')) return ['verification/p08/postgres.integration.mjs'];
+  return readdirSync('tests/postgres')
+    .filter((name) => name.endsWith('.spec.cjs'))
     .sort()
-    .map((name) => `test/postgres/${name}`);
+    .map((name) => `tests/postgres/${name}`);
 }
 
 const tests = testFiles();
@@ -163,7 +164,7 @@ async function testDurability() {
   const url = await waitForPostgres(archive.container, archive.password);
   console.log(`Archive B=${b} accepted connections after restart. Starting a new test process.`);
   const recovery = twoServerTest[2];
-  return runTests([`verification/p08/${recovery}.test.mjs`], {
+  return runTests([`verification/p08/${recovery}.integration.mjs`], {
     ...env,
     ACTIONS_TEST_DATABASE_URL: url,
     P08_BACKUP_CONTAINER: archive.container,
@@ -191,7 +192,10 @@ if (clusterTest) {
       node.url = await waitForPostgres(node.container, node.password);
     }
     console.log('Primary volume removed. Standby and witness restarted after SIGKILL.');
-    process.exitCode = await runTests(['verification/p08/failover-restore.test.mjs'], clusterEnv());
+    process.exitCode = await runTests(
+      ['verification/p08/failover-restore.integration.mjs'],
+      clusterEnv(),
+    );
   }
 } else if (twoServerTest) {
   process.exitCode = await testDurability();

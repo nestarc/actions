@@ -53,7 +53,7 @@ and member detail. Responses exclude grant IDs.
 
 ## Concurrency and source loss
 
-In the [source test](generation.test.mjs), a copy of the second creation
+In the [source test](generation.integration.mjs), a copy of the second creation
 arrives before the first deletion and is rejected. The original creation
 then waits on the deletion's row lock while the archive refuses connections.
 In another race a delayed first-generation promotion waits behind the third
@@ -66,9 +66,9 @@ decision. The source loses a decision commit reply. An older publisher
 resumes after a newer generation is visible. Its position cannot move the
 view back, even when the role and member version coincide.
 
-The [runner](../../scripts/test-postgres.mjs) removes server A and its
+The [runner](../../scripts/check-postgres.mjs) removes server A and its
 volume, kills B with `SIGKILL` and restarts B on its own volume. A new
-process starts [recovery](generation-restore.test.mjs) in an isolated
+process starts [recovery](generation-restore.integration.mjs) in an isolated
 database on B.
 
 1. Verify the backup checksum and use `pg_restore` to load the old v2 admin

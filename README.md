@@ -137,6 +137,10 @@ Use `describeActionFailure(actionId, error)` for a known action ID. An unexpecte
 
 ## Verification and examples
 
+From a source checkout, run `node --test` before installing dependencies.
+It checks the P08 models and frozen data with Node.js alone. For the package
+tests below, first run `npm ci --strict-peer-deps --ignore-scripts`.
+
 | Command or example                                                                           | What it covers                                                                                                                                     |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm test`                                                                                   | Boot, handler registration, input validation, policy and safe error mapping                                                                        |

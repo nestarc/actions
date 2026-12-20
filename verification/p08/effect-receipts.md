@@ -54,7 +54,7 @@ receipt and counter again after retries.
 
 ## Results
 
-Five fresh PostgreSQL 16.16 containers passed all 75 [cases](effect-receipts.test.mjs).
+Five fresh PostgreSQL 16.16 containers passed all 75 [cases](effect-receipts.integration.mjs).
 The counts below are scenarios. Several scenarios deliver more than one message.
 
 | Scenario                                                | Cases | Observed outcome                                                                    |

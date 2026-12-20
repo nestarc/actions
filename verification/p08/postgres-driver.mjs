@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { ActionError } from '@nestarc/actions';
 import { checkAuthority } from '../../examples/role-change.cjs';
-import { actor, input, reviewer } from '../../test/postgres/fixture.cjs';
+import { actor, input, reviewer } from '../../tests/postgres/fixture.cjs';
 import { reissue, setup, waitForBlock, withdraw, withGate } from './postgres-helpers.mjs';
 
 // The driver takes command names only. It cannot see AnTT's expected samples.

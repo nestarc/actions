@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { actor, fixture, input, name, reviewer } from '../../test/postgres/fixture.cjs';
+import { actor, fixture, input, name, reviewer } from '../../tests/postgres/fixture.cjs';
 import { installGenerations } from './generation-state.mjs';
 import { captureRevisions, current } from './revision-state.mjs';
 

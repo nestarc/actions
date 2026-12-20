@@ -31,7 +31,7 @@ serialized body. The initial digest is the literal `root`.
 
 ## P08-18
 
-Run `npm run verify:p08-18`. The [first process](failover.test.mjs) tests
+Run `npm run verify:p08-18`. The [first process](failover.integration.mjs) tests
 the following decisions. Outages during this phase refuse new connections
 to the selected disposable database. Every operation opens a new connection.
 
@@ -44,7 +44,7 @@ to the selected disposable database. Every operation opens a new connection.
 | W unavailable                                                        | Read, promotion and append all failed.                                                                                        |
 
 The runner removes A and its volume, then sends `SIGKILL` to B and W in
-turn and restarts them. A [second process](failover-restore.test.mjs)
+turn and restarts them. A [second process](failover-restore.integration.mjs)
 promotes B to epoch 2, compares the entire history and checks the old token,
 a duplicate and a conflicting retry. With A missing, a new mirrored write
 and a mirrored retry both fail. A deliberate single-copy write can advance
@@ -52,7 +52,7 @@ to 5 but cannot survive the subsequent loss of B.
 
 ## P08-19
 
-Run `npm run verify:p08-19`. The [race tests](fencing.test.mjs) wait for
+Run `npm run verify:p08-19`. The [race tests](fencing.integration.mjs) wait for
 `pg_blocking_pids` to report the actual conflicting sessions before letting
 the first transaction proceed.
 

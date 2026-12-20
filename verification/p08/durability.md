@@ -9,7 +9,7 @@ publisher lost the HTTP response.
 
 ## Success criterion
 
-The [publisher](durability.test.mjs) observes delivery over loopback HTTP.
+The [publisher](durability.integration.mjs) observes delivery over loopback HTTP.
 A success is a complete HTTP 204 received by that publisher. The experiment
 also checks the real Outbox state. A success on the Actions execution API,
 a receiver-side Inbox completion or a response seen only by the relay is
@@ -24,7 +24,7 @@ so **R** can contain additional keys. Retries must preserve the action ID.
 
 ## Two servers and a fresh recovery process
 
-The [runner](../../scripts/test-postgres.mjs) starts two PostgreSQL 16
+The [runner](../../scripts/check-postgres.mjs) starts two PostgreSQL 16
 containers with separate data volumes and loopback ports. The test checks
 their distinct PostgreSQL system identifiers. The servers have separate responsibilities.
 
@@ -41,7 +41,7 @@ and its data volume, kills B with `SIGKILL` and restarts B with its surviving
 volume. A new Node.js process checks B's system identifier and changed
 postmaster start time.
 
-[Recovery](durable-restore.test.mjs) loads the base and journal from B into
+[Recovery](durable-restore.integration.mjs) loads the base and journal from B into
 fresh databases on B using `pg_restore` and the [P08-12 rules](catchup.md).
 All eight streams are reconstructed before reading a private file of caller
 observations. Only the final comparison and test retries use that file.

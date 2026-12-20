@@ -28,7 +28,7 @@ or a decision about the risk of a missed or repeated operation.
 
 ## What the experiment checks
 
-1. The [source test](external.test.mjs) uses the [batch sender](batch-sender.mjs)
+1. The [source test](external.integration.mjs) uses the [batch sender](batch-sender.mjs)
    on PostgreSQL A. Actions executed six approved role changes. Outbox marked
    all six events `SENT` and a final poll published zero. Here `SENT` means
    [the dispatcher](external-dispatch.mjs) committed three intents per event
@@ -55,8 +55,8 @@ or a decision about the risk of a missed or repeated operation.
    committed application. The killed processes are child HTTP senders that
    received no reply. Three additional resets occur before the provider
    starts applying the request.
-6. The [runner](../../scripts/test-postgres.mjs) removes A and its volume,
-   kills B and restarts B with its volume. A new [recovery process](external-restore.test.mjs)
+6. The [runner](../../scripts/check-postgres.mjs) removes A and its volume,
+   kills B and restarts B with its volume. A new [recovery process](external-restore.integration.mjs)
    moves the six ambiguous legacy requests selected for quarantine to
    `unknown` and retries the keyed requests and the blind control.
    A second pass leaves each completed or quarantined intent alone.

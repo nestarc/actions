@@ -106,16 +106,19 @@ or reapproval policy.
 
 ## Reproduce
 
-Use the Node.js version in [`.nvmrc`](../.nvmrc) and install dependencies with
-`npm ci --strict-peer-deps --ignore-scripts` from the repository root.
+Use the Node.js version in [`.nvmrc`](../.nvmrc) from the repository root.
+Both CI jobs run the first command before installation. It checks the P08
+models, pinned inputs and expectations without npm packages or a database.
 
 ```sh
-node --test verification/p08/model.test.mjs
+node --test
+npm ci --strict-peer-deps --ignore-scripts
+npm test
 npm run verify:p08
 ```
 
-The first command runs the model alone. The second builds Actions,
-runs the model and starts the PostgreSQL comparison. The [runner](../scripts/test-postgres.mjs)
+`npm test` builds the package and runs its unit tests. The last command
+builds Actions, runs the baseline model and starts the PostgreSQL comparison. The [runner](../scripts/check-postgres.mjs)
 uses a disposable PostgreSQL 16 Docker container by default. If you set
 `ACTIONS_TEST_DATABASE_URL`, use a disposable local database with a database
 name, no URL parameters and an administrative test account. The fixture creates
@@ -140,7 +143,7 @@ the next `execute` call. `COMMIT` and `REPLAY` are experiment labels.
 | Approval explicitly revoked | `APPROVAL_REQUIRED` | `APPROVAL_REQUIRED` | `APPROVAL_REQUIRED` |
 | Executed                    | `REPLAY`            | `REPLAY`            | `REPLAY`            |
 
-The [PostgreSQL tests](p08/postgres.test.mjs) replay the nine histories against
+The [PostgreSQL tests](p08/postgres.integration.mjs) replay the nine histories against
 all three policies and check receipts, persisted roles, Outbox rows and execution
 events. Each policy also has four controls covering principal and agent
 reissue, approver reissue before approval, and the same person in another tenant.
