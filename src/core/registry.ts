@@ -1,10 +1,10 @@
-import type { ActionDefinition, ActionHandler, ReadAction, WriteAction } from './contracts';
+import type { ActionDefinition, ReadAction, WriteAction } from './contracts';
 import { ActionError } from './errors';
 import { identifier } from './validation';
 
 export interface ActionRegistration {
   readonly definition: ActionDefinition;
-  readonly handler: ActionHandler;
+  readonly handler: (ReadAction & { readonly preview?: never }) | WriteAction;
 }
 
 type Entry = { definition: ActionDefinition } & (
@@ -14,7 +14,7 @@ type Entry = { definition: ActionDefinition } & (
 
 export class Registry {
   private readonly entries = new Map<string, Entry>();
-  constructor(actions: readonly ActionRegistration[]) {
+  constructor(actions: Iterable<ActionRegistration>) {
     for (const action of actions) {
       const source = action?.definition;
       if (!source) throw new ActionError('INVALID_CONFIGURATION');

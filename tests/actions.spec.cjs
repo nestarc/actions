@@ -103,6 +103,27 @@ test('the public constructor accepts only explicitly decorated handlers and vali
   }
 });
 
+test('the first registration error wins even when a later decorator is missing', () => {
+  class BadName extends Notes {}
+  class Undecorated extends Notes {}
+  Action({ ...read, name: ' ' })(BadName);
+  assert.throws(() => new ActionsService([new BadName(), new Undecorated()], {}), {
+    code: 'INVALID_IDENTITY',
+  });
+});
+
+test('a subclass can define its own engine field and forward calls through a proxy', async () => {
+  class CustomService extends ActionsService {
+    engine = 'application';
+  }
+  const service = new Proxy(
+    new CustomService([new Notes()], { authorize: () => ({ allowed: true, version: '1' }) }),
+    {},
+  );
+  assert.equal(service.engine, 'application');
+  assert.deepEqual(await service.read(actor, read.name, { id: 'note' }), { id: 'note' });
+});
+
 test('only registered handlers run, with explicit authorization on each call', async (t) => {
   let canRead = true;
   const app = await start({

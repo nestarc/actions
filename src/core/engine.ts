@@ -98,7 +98,7 @@ export class ActionsEngine {
   private readonly ttl: number;
 
   constructor(
-    actions: readonly ActionRegistration[],
+    actions: Iterable<ActionRegistration>,
     private readonly options: ActionsOptions,
   ) {
     this.registry = new Registry(actions);

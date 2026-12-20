@@ -14,8 +14,13 @@ export function Action(definition: ActionDefinition): ClassDecorator {
   };
 }
 
-export function registrationFor(handler: ActionHandler): ActionRegistration {
-  const definition = definitions.get(handler?.constructor);
-  if (!definition) throw new ActionError('INVALID_CONFIGURATION');
-  return { definition, handler };
+// Let the registry validate each handler before resolving the next decorator.
+export function* registrationsFor(
+  handlers: readonly ActionHandler[],
+): Iterable<ActionRegistration> {
+  for (const handler of handlers) {
+    const definition = definitions.get(handler?.constructor);
+    if (!definition) throw new ActionError('INVALID_CONFIGURATION');
+    yield { definition, handler };
+  }
 }
