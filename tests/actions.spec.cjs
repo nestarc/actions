@@ -2,7 +2,8 @@ require('reflect-metadata');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { NestFactory } = require('@nestjs/core');
-const { Action, ActionsModule, ActionsService } = require('@nestarc/actions');
+const { Inject } = require('@nestjs/common');
+const { Action, ActionError, ActionsModule, ActionsService } = require('@nestarc/actions');
 
 const actor = { tenantId: 'a', principalId: 'u', agentId: 'app', grantId: 'g' };
 const read = {
@@ -22,6 +23,82 @@ const start = (options) =>
     logger: false,
     abortOnError: false,
   });
+
+test('the package keeps its public entry points and shared error class', async () => {
+  assert.deepEqual(Object.keys(require('@nestarc/actions')).sort(), [
+    'Action',
+    'ActionError',
+    'ActionsModule',
+    'ActionsService',
+    'describeActionFailure',
+  ]);
+  const postgres = require('@nestarc/actions/postgres');
+  assert.deepEqual(Object.keys(postgres).sort(), [
+    'PostgresActionStore',
+    'bindActionSession',
+    'bindApproval',
+  ]);
+  for (const file of [
+    '001-actions',
+    '002-expiry-index',
+    '002-expiry-index.down',
+    '003-approval-bindings',
+  ])
+    require.resolve('@nestarc/actions/sql/' + file + '.sql');
+  await assert.rejects(
+    postgres.bindApproval({ phase: 'read' }, {}, {}),
+    (error) => error instanceof ActionError && error.code === 'INVALID_STATE',
+  );
+});
+
+test('Nest injection and direct construction preserve the provider and decorated definition', async (t) => {
+  const token = Symbol('notes');
+  class Lookup {
+    constructor(notes) {
+      this.notes = notes;
+    }
+    execute({ input }) {
+      return { text: this.notes.get(input.id) };
+    }
+  }
+  Inject(token)(Lookup, undefined, 0);
+  const definition = { ...read };
+  Action(definition)(Lookup);
+  definition.permission = 'changed';
+  definition.name = 'changed';
+  assert.throws(() => Action(read)(Lookup), { code: 'INVALID_CONFIGURATION' });
+  const authorize = ({ permission }) =>
+    permission === read.permission && { allowed: true, version: '1' };
+  const app = await start({
+    actions: [Lookup],
+    providers: [{ provide: token, useValue: new Map([['note', 'saved']]) }],
+    authorize,
+  });
+  t.after(() => app.close());
+  for (const service of [
+    app.get(ActionsService),
+    new ActionsService([app.get(Lookup)], { authorize }),
+  ]) {
+    assert.ok(service instanceof ActionsService);
+    service.list().pop();
+    assert.deepEqual(service.list(), [read.name]);
+    assert.deepEqual(await service.read(actor, read.name, { id: 'note' }), { text: 'saved' });
+  }
+});
+
+test('the public constructor accepts only explicitly decorated handlers and valid TTLs', () => {
+  class Undecorated extends Notes {}
+  const invalid = { code: 'INVALID_CONFIGURATION' };
+  for (const handler of [new Undecorated(), { definition: read, handler: new Notes() }]) {
+    assert.throws(() => new ActionsService([handler], {}), invalid);
+  }
+  for (const ttlMs of [0, 0.5, NaN, 86_400_001]) {
+    assert.throws(() => new ActionsService([new Notes()], { ttlMs }), invalid);
+  }
+  for (const ttlMs of [1, 86_400_000]) {
+    assert.deepEqual(new ActionsService([new Notes()], { ttlMs }).list(), [read.name]);
+  }
+});
 
 test('only registered handlers run, with explicit authorization on each call', async (t) => {
   let canRead = true;
