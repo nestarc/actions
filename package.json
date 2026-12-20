@@ -33,7 +33,11 @@
     "./sql/*.sql": "./sql/*.sql"
   },
   "files": [
-    "dist",
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/core",
+    "dist/nest",
+    "dist/postgres",
     "sql",
     "CHANGELOG.md"
   ],
@@ -41,7 +45,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
-    "test": "npm run build && node --test tests/*.spec.cjs",
+    "test": "npm run build && node --test tests/*.spec.cjs && npm run test:core",
+    "test:core": "node scripts/check-core.mjs",
     "test:postgres": "npm run build && node scripts/check-postgres.mjs",
     "verify:p08": "npm run build && node --test verification/p08/model.test.mjs verification/p08/frozen/baseline/model.test.mjs && node scripts/check-postgres.mjs --p08",
     "verify:p08-2": "npm run build && node scripts/check-postgres.mjs --p08-2",

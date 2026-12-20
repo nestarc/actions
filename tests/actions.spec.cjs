@@ -25,6 +25,9 @@ const start = (options) =>
   });
 
 test('the package keeps its public entry points and shared error class', async () => {
+  assert.throws(() => require.resolve('@nestarc/actions/core'), {
+    code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
+  });
   assert.deepEqual(Object.keys(require('@nestarc/actions')).sort(), [
     'Action',
     'ActionError',

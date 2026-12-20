@@ -16,8 +16,9 @@ export class Registry {
   private readonly entries = new Map<string, Entry>();
   constructor(actions: readonly ActionRegistration[]) {
     for (const action of actions) {
-      if (!action?.definition) throw new ActionError('INVALID_CONFIGURATION');
-      const definition = Object.freeze({ ...action.definition });
+      const source = action?.definition;
+      if (!source) throw new ActionError('INVALID_CONFIGURATION');
+      const definition = Object.freeze({ ...source });
       const handler = action.handler;
       if (
         typeof definition.parse !== 'function' ||
