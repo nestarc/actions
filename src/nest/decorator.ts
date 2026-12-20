@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { ActionDefinition, ActionHandler } from '../contracts';
+import type { ActionDefinition, ActionHandler } from '../core/contracts';
 import type { ActionRegistration } from '../core/registry';
-import { ActionError } from '../errors';
+import { ActionError } from '../core/errors';
 
 const definitions = new WeakMap<Function, ActionDefinition>();
 

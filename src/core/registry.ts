@@ -1,6 +1,6 @@
-import type { ActionDefinition, ActionHandler, ReadAction, WriteAction } from '../contracts';
-import { ActionError } from '../errors';
-import { identifier } from '../validation';
+import type { ActionDefinition, ActionHandler, ReadAction, WriteAction } from './contracts';
+import { ActionError } from './errors';
+import { identifier } from './validation';
 
 export interface ActionRegistration {
   readonly definition: ActionDefinition;
