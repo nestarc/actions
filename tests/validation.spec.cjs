@@ -8,8 +8,8 @@ const {
   parseInput,
   jsonObject,
   fingerprint,
-} = require('../dist/validation.js');
-const { ActionError } = require('../dist/errors.js');
+} = require('../dist/core/validation.js');
+const { ActionError } = require('../dist/core/errors.js');
 
 const actor = { tenantId: 't', principalId: 'u', agentId: 'a', grantId: 'g' };
 const approver = { tenantId: 't', approverId: 'reviewer' };

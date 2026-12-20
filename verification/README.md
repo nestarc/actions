@@ -80,7 +80,7 @@ approver ID, action ID and permission name unchanged. Execute the original actio
 | Permission issuance ID  | `STALE_PLAN` | `approved`   |            0 |           0 |                0 |
 
 The original example checked whether the approver had permission. Its policy
-version covers the delegation, principal and agent. The [service](../src/service.ts)
+version covers the delegation, principal and agent. The [service](../src/core/engine.ts)
 records that version at proposal time, before the approver is known. Extending
 the version only at approval would invalidate otherwise valid proposals.
 

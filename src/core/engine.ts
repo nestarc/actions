@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  ActionHandler,
   ActionRecord,
   ActionSession,
   ActionStatus,
@@ -14,7 +13,7 @@ import type {
   WriteAction,
 } from './contracts';
 import { ActionError } from './errors';
-import { Registry } from './registry';
+import { Registry, type ActionRegistration } from './registry';
 import {
   fingerprint,
   identifier,
@@ -94,15 +93,15 @@ async function plan(
   };
 }
 
-export class ActionsService {
+export class ActionsEngine {
   private readonly registry: Registry;
   private readonly ttl: number;
 
   constructor(
-    handlers: readonly ActionHandler[],
+    actions: Iterable<ActionRegistration>,
     private readonly options: ActionsOptions,
   ) {
-    this.registry = new Registry(handlers);
+    this.registry = new Registry(actions);
     this.ttl = options.ttlMs ?? 300_000;
     if (!Number.isSafeInteger(this.ttl) || this.ttl < 1 || this.ttl > 86_400_000) {
       throw new ActionError('INVALID_CONFIGURATION');

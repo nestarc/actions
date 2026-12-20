@@ -20,29 +20,29 @@ operation.
 
 ## Where the guarantees come from
 
-- **P01–P02.** [Decision and execution](../src/service.ts#L304-L342) lock
+- **P01–P02.** [Decision and execution](../src/core/engine.ts#L303-L341) lock
   the action. A new write requires the approved state and an approver ID.
   P02 assumes the revocation commits first. The [P08 reference model](p08/model.mts#L3-L16)
   covers explicit revocation under original, absent and reissued reviewer
   permissions. The separate [AnTT model](p08/antt/README.md) starts with
   an approval already in place and omits explicit decision transitions.
-- **P03–P04.** [Revalidation](../src/service.ts#L284-L299) compares the
-  policy version and the [preview digest](../src/service.ts#L80-L94),
+- **P03–P04.** [Revalidation](../src/core/engine.ts#L283-L298) compares the
+  policy version and the [preview digest](../src/core/engine.ts#L79-L93),
   which covers the required permission, version and summary. The host
   must expose relevant changes through these inputs and keep the checked
   state stable through commit. See the example's [target lock](../examples/role-change.cjs#L29-L41)
   and [authority checks](../examples/role-change.cjs#L67-L108). These are
   implementation checks. The P08 proofs do not establish P01–P04.
-- **P05.** The [executed branch](../src/service.ts#L329-L347) calls
-  [inspect](../src/service.ts#L211-L221) before reaching the handler.
+- **P05.** The [executed branch](../src/core/engine.ts#L328-L346) calls
+  [inspect](../src/core/engine.ts#L210-L220) before reaching the handler.
   [`no_second_commit` and `replay_forever`](p08/antt/src/Lib.antt#L172-L184)
   cover model commits and replies with a retained receipt and inspection
   rights. The process test measures actual handler calls. A rolled-back
   attempt can run the handler again. Only work in the same transaction
   shares the receipt's commit.
 - **P06.** The earlier of the stored and current policy deadlines applies.
-  The service checks before and after preview, [after the handler](../src/service.ts#L345-L360)
-  and [after the transition](../src/service.ts#L67-L78).
+  The service checks before and after preview, [after the handler](../src/core/engine.ts#L344-L359)
+  and [after the transition](../src/core/engine.ts#L66-L77).
   [`immutable_expiry`](p08/lifecycle/src/Lib.antt#L691-L698) assumes a
   monotone clock at the final check. Neither the test nor the model
   bounds the time between that check and physical commit.

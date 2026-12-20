@@ -1,5 +1,5 @@
 import { Module, type DynamicModule, type ModuleMetadata, type Type } from '@nestjs/common';
-import type { ActionHandler, ActionsOptions } from './contracts';
+import type { ActionHandler, ActionsOptions } from '../core/contracts';
 import { ActionsService } from './service';
 
 export interface ActionsModuleOptions extends ActionsOptions {

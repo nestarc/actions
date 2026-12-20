@@ -33,6 +33,19 @@ This starts a disposable PostgreSQL 16 container using Docker. Alternatively, po
 
 In the [role change example](https://github.com/nestarc/actions/blob/v0.2.0/examples/role-change.cjs), two tenants share the same member ID. Only the selected tenant changes from `member` to `admin`. Twenty concurrent execution requests return the same receipt. A failed ledger event rolls back the role change, the domain event and the approval consumption.
 
+### Review a release in a standalone worker
+
+The [release review example](examples/release-review.cjs) uses one handler in
+both a NestJS host and a Node.js worker. Run `npm run test:postgres` to try the
+[handoff](tests/postgres/release-review.spec.cjs) in a disposable schema. The
+host approves a specific package version and digest. Two workers without NestJS
+then execute the same action ID. Both receive the same receipt and the host
+can retrieve it with `get`. A changed artifact requires a new review.
+
+The worker only records the review in PostgreSQL. It has no publish step.
+The test uses fixed identities and a single test grant. A deployed host must
+resolve the original delegation and check live permissions for each phase.
+
 ## Preserve approval continuity
 
 The [role-change example](https://github.com/nestarc/actions/blob/v0.2.0/examples/role-change.cjs) uses the optional `bindApproval` helper. The host authenticates the reviewer separately. Its authorization policy checks current authority, locks the relevant rows through commit and supplies the permission issuance ID from the locked reviewer row. Give each new grant a fresh ID, including after reactivation or reassignment.
@@ -137,6 +150,12 @@ Use `describeActionFailure(actionId, error)` for a known action ID. An unexpecte
 
 ## Verification and examples
 
+The NestJS provider delegates to the TypeScript engine in [src/core](src/core).
+The [Nest adapter](src/nest) reads the decorators and passes each definition
+and provider instance to that engine. The [PostgreSQL adapter](src/postgres)
+implements the same transaction contract. The internal core has no public
+package entry point. Applications still install the NestJS peers listed above.
+
 From a source checkout, run `node --test` before installing dependencies.
 It checks the P08 models and frozen data with Node.js alone. For the package
 tests below, first run `npm ci --strict-peer-deps --ignore-scripts`.
@@ -144,6 +163,7 @@ tests below, first run `npm ci --strict-peer-deps --ignore-scripts`.
 | Command or example                                                                           | What it covers                                                                                                                                     |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm test`                                                                                   | Boot, handler registration, input validation, policy and safe error mapping                                                                        |
+| `npm run test:core`                                                                          | Compile and run the core and PostgreSQL adapter outside the checkout without NestJS or decorators. Included in `npm test`.                         |
 | `npm run test:postgres`                                                                      | Tenant isolation, concurrent approval and execution, revocation, rollback, process loss and schema changes                                         |
 | `npm run test:consumers`                                                                     | Install one local tarball in [three locked NestJS 11 and 12 environments](https://github.com/nestarc/actions/blob/v0.2.0/test/consumers/README.md) |
 | `npm run check`                                                                              | Formatting and all three suites above                                                                                                              |

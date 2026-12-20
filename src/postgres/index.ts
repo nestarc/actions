@@ -5,9 +5,9 @@ import type {
   ActionTransaction,
   PolicyCheck,
   StoredState,
-} from '../contracts';
-import { ActionError } from '../errors';
-import { identifier } from '../validation';
+} from '../core/contracts';
+import { ActionError } from '../core/errors';
+import { identifier } from '../core/validation';
 
 export interface ApprovalBinding {
   /** Rotate on every loss and regrant of effective reviewer authority. */

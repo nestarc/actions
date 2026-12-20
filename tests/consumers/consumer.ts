@@ -27,6 +27,10 @@ class ReportRequested extends OutboxEvent {
   static readonly eventType = 'report.requested';
 }
 
+class ReportingService extends ActionsService {
+  readonly engine = 'reports';
+}
+
 function checkOutbox(tenantId: string) {
   const noSql = () => assert.fail('A capability check cannot access the database');
   const admin = new OutboxTenantAdminService({
@@ -63,6 +67,9 @@ async function main() {
   try {
     const actions = app.get(ActionsService);
     assert.deepEqual(actions.list(), ['reports.get']);
+    const reporting = new ReportingService([app.get(ReportsGet)], {});
+    assert.equal(reporting.engine, 'reports');
+    assert.deepEqual(reporting.list(), actions.list());
     const tenantId = validateTenantId('tenant-a');
     const subject = { type: 'user', id: 'report-reader' };
     const rbac = app.get(ReportsGet).rbac;
