@@ -1,17 +1,10 @@
-import { Injectable } from '@nestjs/common';
-import type { ActionDefinition, ActionHandler, ReadAction, WriteAction } from './contracts';
-import { ActionError } from './errors';
-import { identifier } from './validation';
+import type { ActionDefinition, ActionHandler, ReadAction, WriteAction } from '../contracts';
+import { ActionError } from '../errors';
+import { identifier } from '../validation';
 
-const definitions = new WeakMap<Function, ActionDefinition>();
-
-/** Decorate a Nest provider and explicitly register its class in ActionsModule. */
-export function Action(definition: ActionDefinition): ClassDecorator {
-  return (target) => {
-    if (definitions.has(target)) throw new ActionError('INVALID_CONFIGURATION');
-    definitions.set(target, Object.freeze({ ...definition }));
-    Injectable()(target);
-  };
+export interface ActionRegistration {
+  readonly definition: ActionDefinition;
+  readonly handler: ActionHandler;
 }
 
 type Entry = { definition: ActionDefinition } & (
@@ -21,13 +14,14 @@ type Entry = { definition: ActionDefinition } & (
 
 export class Registry {
   private readonly entries = new Map<string, Entry>();
-  constructor(handlers: readonly ActionHandler[]) {
-    for (const handler of handlers) {
-      const definition = definitions.get(handler.constructor);
+  constructor(actions: readonly ActionRegistration[]) {
+    for (const action of actions) {
+      if (!action?.definition) throw new ActionError('INVALID_CONFIGURATION');
+      const definition = Object.freeze({ ...action.definition });
+      const handler = action.handler;
       if (
-        !definition ||
         typeof definition.parse !== 'function' ||
-        typeof handler.execute !== 'function' ||
+        typeof handler?.execute !== 'function' ||
         this.entries.has(definition.name)
       ) {
         throw new ActionError('INVALID_CONFIGURATION');

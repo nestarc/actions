@@ -14,7 +14,8 @@ import type {
   WriteAction,
 } from './contracts';
 import { ActionError } from './errors';
-import { Registry } from './registry';
+import { Registry } from './core/registry';
+import { registrationFor } from './nest/decorator';
 import {
   fingerprint,
   identifier,
@@ -102,7 +103,7 @@ export class ActionsService {
     handlers: readonly ActionHandler[],
     private readonly options: ActionsOptions,
   ) {
-    this.registry = new Registry(handlers);
+    this.registry = new Registry(handlers.map(registrationFor));
     this.ttl = options.ttlMs ?? 300_000;
     if (!Number.isSafeInteger(this.ttl) || this.ttl < 1 || this.ttl > 86_400_000) {
       throw new ActionError('INVALID_CONFIGURATION');
